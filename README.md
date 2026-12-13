@@ -19,6 +19,9 @@ Silicon Mac. It powers [Chek 2.0](https://apps.apple.com/us/app/chek-books-comic
 on the App Store, but has no Chek-specific code, no account and no server of
 its own, so any app can use it.
 
+[Why Chek Reader is its own package](https://aryak.dev/blog/chek-reader-own-engine/)
+covers what belongs in the reader and what stays in Chek.
+
 - Opens publications from local files offline, from memory, or streamed from
   an HTTP server.
 - Turns pages with taps, swipes, the keyboard or a trackpad.
