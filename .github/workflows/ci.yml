@@ -20,6 +20,9 @@ jobs:
   linux:
     name: Core on Linux
     runs-on: ${{ vars.SELF_HOSTED_LINUX == 'true' && github.event.pull_request.head.repo.fork != true && fromJSON('["self-hosted","chek-linux"]') || 'ubuntu-latest' }}
+    # About a minute on either runner. A stuck job is stopped instead of
+    # holding the machine for GitHub's six-hour limit.
+    timeout-minutes: 15
     container: swift:6.4-noble
     steps:
       - uses: actions/checkout@v7
@@ -34,6 +37,10 @@ jobs:
   apple:
     name: Package and demo on Apple platforms
     runs-on: ${{ vars.SELF_HOSTED_MAC == 'true' && github.event.pull_request.head.repo.fork != true && fromJSON('["self-hosted","chek-mac"]') || 'xcode-27' }}
+    # Under a minute on the Mac and about three on GitHub's runners. On
+    # 13 December a run hung for 5 h 46 min and held the Mac the whole time;
+    # this stops a stuck run after 20 minutes instead.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       # Use Xcode 27 wherever it's installed, since the machine's selected
