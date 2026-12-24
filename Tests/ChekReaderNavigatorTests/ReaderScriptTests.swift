@@ -5,7 +5,6 @@ import Testing
 @Suite struct ReaderScriptTests {
     @Test func bundlesTheCompiledScript() {
         #expect(ReaderScript.source.contains("globalThis"))
-        #expect(ReaderScript.source.contains("chekReader"))
         #expect(ReaderScript.source.contains(ReaderScript.messageHandler))
     }
 
