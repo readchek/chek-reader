@@ -67,6 +67,9 @@ import Testing
         #expect(html("![A lighthouse](light.png)") == "<p><span class=\"image\">A lighthouse</span></p>")
         #expect(html("Fish &amp; chips&nbsp;&copy; &#169; &bogus; \\*not em\\*")
             == "<p>Fish &amp; chips\u{A0}© © &amp;bogus; *not em*</p>")
+        // The Web port must match, so names an object inherits are not entities.
+        #expect(html("a &constructor; b &toString;")
+            == "<p>a &amp;constructor; b &amp;toString;</p>")
         #expect(html("line one  \nline two") == "<p>line one<br/>\nline two</p>")
         #expect(html("**unclosed") == "<p>**unclosed</p>")
     }

@@ -1004,7 +1004,8 @@ function entity(text: string[], index: number): [string, number] {
         }
         return ["&amp;", 1];
     }
-    const replacement = entities[name];
+    // Only the table's own names: a plain lookup would find inherited ones such as `constructor`.
+    const replacement = Object.hasOwn(entities, name) ? entities[name] : undefined;
     return replacement === undefined ? ["&amp;", 1] : [replacement, end - index + 1];
 }
 
