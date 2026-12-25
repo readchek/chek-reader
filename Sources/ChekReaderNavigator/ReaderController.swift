@@ -314,6 +314,15 @@ public final class ReaderController {
         turnsPastStart += 1
     }
 
+    /// Fails the session when its navigator can't show the publication,
+    /// such as when reading it again for the view fails, unless the
+    /// session is stale or the read was only cancelled.
+    func navigator(session: Int, didFailWith error: ReaderError) {
+        guard session == self.session, state == .ready, error != .cancelled else { return }
+        navigator = nil
+        state = .failed(error)
+    }
+
     private func fail(_ error: ReaderError) throws(ReaderError) {
         state = .failed(error)
         throw error

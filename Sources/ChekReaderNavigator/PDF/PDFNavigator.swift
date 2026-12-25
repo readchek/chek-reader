@@ -59,11 +59,19 @@ final class PDFNavigator: NSObject, ReaderNavigator {
     /// Loads the document, connects to the controller and shows its
     /// current location.
     func start() async {
-        guard let link = publication.readingOrder.first,
-              let data = try? await publication.data(at: link.path),
-              let document = PDFDocument(data: data),
-              let controller, controller.attach(self, session: session)
-        else { return }
+        guard let link = publication.readingOrder.first else { return }
+        let document: PDFDocument
+        do throws(ReaderError) {
+            let data = try await publication.data(at: link.path)
+            guard let parsed = PDFDocument(data: data) else {
+                throw .malformed(reason: "PDFKit could not read \(link.path). The file may be damaged.")
+            }
+            document = parsed
+        } catch {
+            controller?.navigator(session: session, didFailWith: error)
+            return
+        }
+        guard let controller, controller.attach(self, session: session) else { return }
         view.document = document
         #if os(iOS)
         // PDFKit's own scroll views blur and tint the page under the
