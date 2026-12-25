@@ -11,19 +11,21 @@ public import SwiftUI
 public struct TableOfContentsView: View {
     private let controller: ReaderController
     private let entries: [Entry]
-    /// The resource open when the view appeared, to mark its entry.
-    private let currentPath: String?
+    /// The id of the entry the reader was in when the view appeared, to mark it.
+    private let currentID: String?
     @Environment(\.dismiss) private var dismiss
 
     public init(controller: ReaderController) {
         self.controller = controller
-        currentPath = controller.location?.href.split(separator: "#", maxSplits: 1).first.map(String.init)
         if let publication = controller.publication {
-            entries = publication.tableOfContents.isEmpty
-                ? publication.readingOrder.enumerated().map { Entry(link: $0.element, fallback: $0.offset + 1, path: "\($0.offset)") }
-                : publication.tableOfContents.enumerated().map { Entry(link: $0.element, fallback: $0.offset + 1, path: "\($0.offset)") }
+            let links = publication.tableOfContents.isEmpty ? publication.readingOrder : publication.tableOfContents
+            entries = links.enumerated().map { Entry(link: $0.element, fallback: $0.offset + 1, path: "\($0.offset)") }
+            currentID = controller.location
+                .flatMap { ContentsEntry.current(in: links, at: $0, readingOrder: publication.readingOrder) }
+                .map { $0.map(String.init).joined(separator: ".") }
         } else {
             entries = []
+            currentID = nil
         }
     }
 
@@ -48,7 +50,7 @@ public struct TableOfContentsView: View {
                                 HStack {
                                     Text(verbatim: entry.title)
                                         .foregroundStyle(.primary)
-                                    if entry.path(of: entry.link.href) == currentPath {
+                                    if entry.id == currentID {
                                         Spacer()
                                         Image(systemName: "checkmark")
                                             .foregroundStyle(.tint)
@@ -74,7 +76,8 @@ public struct TableOfContentsView: View {
     }
 
     /// A table of contents entry with an identity for the outline, since
-    /// two entries can point at the same place.
+    /// two entries can point at the same place. The identity is the
+    /// entry's index path, joined with dots.
     struct Entry: Identifiable {
         let id: String
         let link: ChekReaderCore.Link
@@ -90,10 +93,6 @@ public struct TableOfContentsView: View {
             children = link.children.isEmpty
                 ? nil
                 : link.children.enumerated().map { Entry(link: $0.element, fallback: $0.offset + 1, path: "\(path).\($0.offset)") }
-        }
-
-        func path(of href: String) -> String {
-            href.split(separator: "#", maxSplits: 1).first.map(String.init) ?? href
         }
     }
 }

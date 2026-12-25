@@ -115,6 +115,7 @@ test("Markdown inline syntax", () => {
     assert.equal(markdownHtml("![A lighthouse](light.png)"), '<p><span class="image">A lighthouse</span></p>');
     assert.equal(markdownHtml("Fish &amp; chips&nbsp;&copy; &#169; &bogus; \\*not em\\*"),
         "<p>Fish &amp; chips © © &amp;bogus; *not em*</p>");
+    assert.equal(markdownHtml("a &constructor; b &toString;"), "<p>a &amp;constructor; b &amp;toString;</p>");
     assert.equal(markdownHtml("line one  \nline two"), "<p>line one<br/>\nline two</p>");
     assert.equal(markdownHtml("**unclosed"), "<p>**unclosed</p>");
 });

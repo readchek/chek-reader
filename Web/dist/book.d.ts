@@ -128,6 +128,12 @@ export declare class BookView {
     private resourceAt;
     private show;
     private preload;
+    /**
+     * Resolves once no queued work is running. A load can reuse any frame
+     * but the one on screen, so preloading waits for this: otherwise it
+     * could take the frame a queued jump is still loading.
+     */
+    private idle;
     /** The slot holding `index`, loading the resource into one when none does. */
     private load;
     private call;

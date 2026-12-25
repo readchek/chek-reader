@@ -172,6 +172,25 @@ import Testing
         #expect(controller.middleTapCount == 1)
     }
 
+    @Test func failsWhenTheCurrentSessionsNavigatorFails() async throws {
+        ReaderFormats.register(EPUBModule.self)
+        let controller = ReaderController()
+        try await controller.open(.data(EPUBFixture.book(EPUBFixture.epub3)))
+        let first = controller.session
+
+        // A cancelled read is not a failure.
+        controller.navigator(session: first, didFailWith: .cancelled)
+        #expect(controller.state == .ready)
+
+        try await controller.open(.data(EPUBFixture.book(EPUBFixture.epub3)))
+        let error = ReaderError.malformed(reason: "Unreadable.")
+        controller.navigator(session: first, didFailWith: error)
+        #expect(controller.state == .ready)
+
+        controller.navigator(session: controller.session, didFailWith: error)
+        #expect(controller.state == .failed(error))
+    }
+
     @Test func countsTurnsPastTheEndOnlyForTheCurrentSession() async throws {
         ReaderFormats.register(EPUBModule.self)
         let controller = ReaderController()

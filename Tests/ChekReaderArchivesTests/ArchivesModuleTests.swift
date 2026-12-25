@@ -38,6 +38,14 @@ private let comicInfo = """
         #expect(try await publication.positions().count == 2)
     }
 
+    /// A read stops at its entry, so a later entry with the same path
+    /// can't replace the data or fail the read against the first one's size.
+    @Test func readStopsAtTheFirstEntryWithItsPath() async throws {
+        let data = RARFixture.archive([("01.jpg", page), ("01.jpg", secondPage), ("02.jpg", page)])
+        let publication = try await ArchivesModule.open(.data(data), format: .cbr, limits: .default)
+        #expect(try await publication.data(at: "01.jpg") == page)
+    }
+
     @Test func enforcesLimitsAndRejectsDamage() async throws {
         let data = RARFixture.archive([("01.jpg", page), ("02.jpg", page)])
         var limits = ReaderLimits.default
