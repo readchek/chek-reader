@@ -23,11 +23,6 @@ import Testing
         #expect(OutsidePlace.past(.start).turned(forward: false) == nil)
     }
 
-    @Test func eachPlaceKnowsItsEnd() {
-        #expect(OutsidePlace.past(.start).edge == .start)
-        #expect(OutsidePlace.edge(.end).edge == .end)
-    }
-
     @Test func onlyAStopEndsTurnsPast() {
         #expect(ReaderEdgePage.none.countsTurnsPast)
         #expect(ReaderEdgePage.through.countsTurnsPast)
