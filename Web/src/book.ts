@@ -509,12 +509,26 @@ export class BookView {
         const neighbors = [origin + 1, origin - 1].filter((index) => index >= 0 && index < this.book.readingOrder.length);
         void (async () => {
             for (const index of neighbors) {
+                await this.idle();
                 if (this.destroyed || this.current?.resource !== origin) {
                     return;
                 }
                 await this.load(index).catch(() => undefined);
             }
         })();
+    }
+
+    /**
+     * Resolves once no queued work is running. A load can reuse any frame
+     * but the one on screen, so preloading waits for this: otherwise it
+     * could take the frame a queued jump is still loading.
+     */
+    private async idle(): Promise<void> {
+        let queue: Promise<unknown>;
+        do {
+            queue = this.queue;
+            await queue;
+        } while (queue !== this.queue);
     }
 
     // MARK: Frames
