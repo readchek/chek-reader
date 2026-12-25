@@ -29,9 +29,13 @@ struct LibArchiveContainer: PublicationContainer {
         var total: Int64 = 0
         try unsafe Self.read(data, format: format) { (archive) throws(ReaderError) in
             try unsafe Self.forEachEntry(in: archive) { (entry) throws(ReaderError) in
-                guard let path = unsafe Self.path(of: entry) else { return }
+                guard let path = unsafe Self.path(of: entry) else { return false }
                 let size = unsafe Self.size(of: entry)
-                entries[path] = size
+                // `data(at:)` reads the first entry with a path, so its
+                // size is the one to keep when a later entry repeats it.
+                if entries.index(forKey: path) == nil {
+                    entries[path] = size
+                }
                 guard entries.count <= limits.maxArchiveEntries else {
                     throw .limitExceeded(.archiveEntries)
                 }
@@ -45,6 +49,7 @@ struct LibArchiveContainer: PublicationContainer {
                     }
                 }
                 unsafe archive_read_data_skip(archive)
+                return false
             }
         }
         self.entries = entries
@@ -61,9 +66,10 @@ struct LibArchiveContainer: PublicationContainer {
             try unsafe Self.forEachEntry(in: archive) { (entry) throws(ReaderError) in
                 if unsafe Self.path(of: entry) == path {
                     found = try unsafe Self.readData(from: archive, size: size, limits: limits)
-                    return
+                    return true
                 }
                 unsafe archive_read_data_skip(archive)
+                return false
             }
             guard let found else {
                 throw .malformed(reason: "\(path) is not in the archive.")
@@ -110,9 +116,11 @@ struct LibArchiveContainer: PublicationContainer {
         }
     }
 
-    /// Calls `body` with each entry's header, in archive order. `body`
-    /// reads or skips the entry's data before returning.
-    private static func forEachEntry(in archive: OpaquePointer, _ body: (OpaquePointer) throws(ReaderError) -> Void) throws(ReaderError) {
+    /// Calls `body` with each entry's header, in archive order, until it
+    /// returns `true` or the archive ends. `body` reads or skips the
+    /// entry's data before returning. Stopping early matters: in a solid
+    /// archive, every later entry would otherwise be decompressed too.
+    private static func forEachEntry(in archive: OpaquePointer, _ body: (OpaquePointer) throws(ReaderError) -> Bool) throws(ReaderError) {
         while true {
             try ReaderError.checkCancellation()
             var entry: OpaquePointer?
@@ -127,7 +135,7 @@ struct LibArchiveContainer: PublicationContainer {
             if encrypted || hidden {
                 throw .drmProtected(scheme: "password")
             }
-            try unsafe body(entry)
+            if try unsafe body(entry) { return }
         }
     }
 
