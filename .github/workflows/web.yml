@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - Web/**
+      - Sources/ChekReaderNavigator/Resources/reader.js
       - package.json
       - package-lock.json
       - .github/workflows/web.yml
   pull_request:
     paths:
       - Web/**
+      - Sources/ChekReaderNavigator/Resources/reader.js
       - package.json
       - package-lock.json
       - .github/workflows/web.yml
