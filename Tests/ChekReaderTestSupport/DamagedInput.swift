@@ -48,6 +48,13 @@ package enum DamagedInput {
         package var bytes: Data
         /// Counts up from 0 for each seed, so suites can vary how they read.
         package var iteration: Int
+
+        package init(name: String, fileName: String, bytes: Data, iteration: Int) {
+            self.name = name
+            self.fileName = fileName
+            self.bytes = bytes
+            self.iteration = iteration
+        }
     }
 
     /// How many damaged files each seed produces.
@@ -251,6 +258,36 @@ package enum DamagedInput {
     /// ones, so both sides of every limit check are reached.
     package static func limits(for item: Case) -> ReaderLimits {
         item.iteration % 2 == 0 ? .default : tightLimits
+    }
+
+    /// Opens one case with `open` under ``limits(for:)`` and reads all of
+    /// it with ``read(_:limits:)``.
+    ///
+    /// - Returns: The rule the publication broke, if it opened and broke one.
+    package static func openAndRead(
+        _ item: Case,
+        wellFormed: Bool = false,
+        _ open: (PublicationSource, ReaderLimits) async throws -> Publication
+    ) async -> String? {
+        let limits = limits(for: item)
+        guard let publication = try? await open(.data(item.bytes, fileName: item.fileName), limits) else {
+            return nil
+        }
+        if let problem = await read(publication, limits: limits) {
+            return problem
+        }
+        guard wellFormed else { return nil }
+        // Documents the package writes itself must be XML a web view
+        // accepts, whatever went into them.
+        for link in publication.readingOrder {
+            guard let data = try? await publication.data(at: link.href) else { continue }
+            do {
+                _ = try XMLTree.parse(data, limits: ReaderLimits(maxXMLDepth: 100_000))
+            } catch {
+                return "\(link.href) isn't well-formed: \(error.localizedDescription)"
+            }
+        }
+        return nil
     }
 
     /// Reads everything an app reads from an opened publication: every

@@ -13,12 +13,12 @@ import Testing
         String(decoding: try await publication.data(at: href), as: UTF8.self)
     }
 
-    private static let jpeg: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE0] + Array("fake jpeg".utf8)
+    static let jpeg: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE0] + Array("fake jpeg".utf8)
 
     /// A MOBI 6 book with a guide table of contents, two chapters, links
     /// and an image. Offsets are padded to ten digits so filling them in
     /// doesn't move anything.
-    private static func mobi6Book() -> (fixture: MOBIFixture, contents: Int, one: Int, two: Int) {
+    static func mobi6Book() -> (fixture: MOBIFixture, contents: Int, one: Int, two: Int) {
         let template = """
             <html><head><guide><reference type="toc" title="Contents" filepos=TTTTTTTTTT /></guide></head><body>\
             <p>Contents</p><a filepos=AAAAAAAAAA>Chapter One</a><br/><a filepos="BBBBBBBBBB">Chapter &amp; Two</a>\
