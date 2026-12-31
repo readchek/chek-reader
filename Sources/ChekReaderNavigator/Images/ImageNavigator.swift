@@ -101,12 +101,12 @@ final class ImageNavigator: ReaderNavigator {
     func goForward() async -> Bool {
         // Onto the end's page from the last, and on through the ends.
         if let pager, pager.turnOutside(forward: true) { return true }
-        return await turn(by: 1)
+        return await turn(forward: true)
     }
 
     func goBackward() async -> Bool {
         if let pager, pager.turnOutside(forward: false) { return true }
-        return await turn(by: -1)
+        return await turn(forward: false)
     }
 
     /// Pages keep their publisher's look, so only the page transition applies.
@@ -146,20 +146,33 @@ final class ImageNavigator: ReaderNavigator {
         }
     }
 
-    /// Whether the last page is the one on screen.
+    /// Whether the last page is on screen, alone or beside the one before.
     var isAtLastPage: Bool {
-        index == pageCount - 1
+        guard let index else { return false }
+        return layout.isTogether(index, pageCount - 1)
     }
 
     /// Records a turn asked for past the last page, such as a swipe the
     /// pager had no page for.
     func didTurnPastEnd() {
+        reachLastPage()
         controller?.navigatorDidTurnPastEnd(session: session)
     }
 
     /// Records which end's page the pager is on, if any.
     func didShowEdge(_ edge: ReaderEdge?) {
+        if edge == .end {
+            reachLastPage()
+        }
         controller?.navigator(session: session, didShowEdge: edge)
+    }
+
+    /// Going to the last spread's first page, such as with a slider, says
+    /// so. Reading on from there has reached the page beside it too.
+    private func reachLastPage() {
+        if isAtLastPage {
+            didShow(pageCount - 1)
+        }
     }
 
     /// Records a turn asked for back past the first page.
@@ -167,10 +180,14 @@ final class ImageNavigator: ReaderNavigator {
         controller?.navigatorDidTurnPastStart(session: session)
     }
 
-    private func turn(by offset: Int) async -> Bool {
-        guard let index else { return false }
-        let target = index + offset
-        guard publication.readingOrder.indices.contains(target) else { return false }
+    /// Which pages share the screen.
+    private var layout: SpreadLayout {
+        pager?.layout ?? SpreadLayout(pageCount: pageCount)
+    }
+
+    /// Turns to the next screen's pages, which in a spread are two on.
+    private func turn(forward: Bool) async -> Bool {
+        guard let index, let target = layout.turned(from: index, forward: forward) else { return false }
         return await show(target)
     }
 
@@ -319,6 +336,8 @@ final class ImageNavigator: ReaderNavigator {
 /// A view that turns a comic's pages and can be told which to show.
 @MainActor
 protocol ImagePaging: AnyObject {
+    /// Which pages share the screen.
+    var layout: SpreadLayout { get }
     /// Shows `page`, turning to it when `animated`.
     func display(page: Int, animated: Bool)
     /// Turns onto, through or back from the pages outside the comic's,
