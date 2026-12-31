@@ -7,6 +7,7 @@ import { looksLikeStrip, turn } from "./flow.js";
 import { ScrollHold } from "./hold.js";
 import { comicLocator, comicPageIndex } from "./locator.js";
 import { nextScreen, previousScreen, screenPages, screenStart } from "./spreads.js";
+import { adoptStyles } from "./styles.js";
 const defaults = { flow: "automatic", direction: "ltr", spreads: "automatic" };
 // Pages kept decoded around the one on screen: enough to turn quickly
 // either way without holding a whole volume of images.
@@ -37,18 +38,6 @@ const styles = `
 .chek-comic-edge { user-select: text; -webkit-user-select: text; }
 .chek-comic-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 500 15px/1.4 system-ui, sans-serif; opacity: 0.6; pointer-events: none; }
 `;
-let sheet;
-// Added as a constructed style sheet, which a content security policy
-// without 'unsafe-inline' still allows, where a <style> element isn't.
-function adoptStyles(root) {
-    if (!sheet) {
-        sheet = new CSSStyleSheet();
-        sheet.replaceSync(styles);
-    }
-    if (!root.adoptedStyleSheets.includes(sheet)) {
-        root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-    }
-}
 /**
  * A comic's pages in `element`, which needs a size of its own, such as the
  * whole window, and a position other than static, since pages are laid
@@ -95,7 +84,7 @@ export class ComicView {
         this.element = element;
         this.source = source;
         this.events = events;
-        adoptStyles(element.getRootNode());
+        adoptStyles(element, styles);
         for (const edge of ["before", "after"]) {
             const content = ends[edge];
             if (!content)

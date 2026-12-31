@@ -11,6 +11,7 @@
 // "Books" section for the files and the headers it needs.
 import { splitFragment } from "./href.js";
 import { prepare } from "./prepare.js";
+import { adoptStyles } from "./styles.js";
 export const defaultBookPreferences = {
     fontScale: 1,
     theme: "default",
@@ -51,18 +52,6 @@ const styles = `
 .chek-book-frame[data-current] { visibility: visible; }
 .chek-book-edge { position: absolute; inset: 0; }
 `;
-let sheet;
-function adoptStyles(root) {
-    // Constructed, not a <style> element, so a strict style-src allows it.
-    sheet ??= (() => {
-        const created = new CSSStyleSheet();
-        created.replaceSync(styles);
-        return created;
-    })();
-    if (!root.adoptedStyleSheets.includes(sheet)) {
-        root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-    }
-}
 export class BookView {
     element;
     book;
@@ -95,7 +84,7 @@ export class BookView {
             total += item.positions;
         }
         this.positionCount = total;
-        adoptStyles(element.getRootNode());
+        adoptStyles(element, styles);
         element.classList.add("chek-book");
         if (element.tabIndex < 0) {
             element.tabIndex = 0;

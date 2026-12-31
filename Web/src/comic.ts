@@ -8,6 +8,7 @@ import { type Edge, looksLikeStrip, turn } from "./flow.js";
 import { ScrollHold } from "./hold.js";
 import { type Locator, comicLocator, comicPageIndex } from "./locator.js";
 import { nextScreen, previousScreen, screenPages, screenStart } from "./spreads.js";
+import { adoptStyles } from "./styles.js";
 
 /** Where a comic's pages come from, such as a server's page endpoint. */
 export interface PageSource {
@@ -123,20 +124,6 @@ const styles = `
 .chek-comic-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 500 15px/1.4 system-ui, sans-serif; opacity: 0.6; pointer-events: none; }
 `;
 
-let sheet: CSSStyleSheet | undefined;
-
-// Added as a constructed style sheet, which a content security policy
-// without 'unsafe-inline' still allows, where a <style> element isn't.
-function adoptStyles(root: Document | ShadowRoot) {
-    if (!sheet) {
-        sheet = new CSSStyleSheet();
-        sheet.replaceSync(styles);
-    }
-    if (!root.adoptedStyleSheets.includes(sheet)) {
-        root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-    }
-}
-
 /**
  * A comic's pages in `element`, which needs a size of its own, such as the
  * whole window, and a position other than static, since pages are laid
@@ -185,7 +172,7 @@ export class ComicView {
         start: Locator | number | "end" | null = null,
         ends: ComicEnds = {},
     ) {
-        adoptStyles(element.getRootNode() as Document | ShadowRoot);
+        adoptStyles(element, styles);
         for (const edge of ["before", "after"] as const) {
             const content = ends[edge];
             if (!content) continue;

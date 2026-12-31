@@ -15,6 +15,7 @@ import type { Publication, TocItem } from "./publication.js";
 import { splitFragment } from "./href.js";
 import type { Locator } from "./locator.js";
 import { prepare } from "./prepare.js";
+import { adoptStyles } from "./styles.js";
 
 /** Reading settings, as the Swift package's ReaderPreferences. */
 export interface BookPreferences {
@@ -153,19 +154,6 @@ const styles = `
 .chek-book-edge { position: absolute; inset: 0; }
 `;
 
-let sheet: CSSStyleSheet | undefined;
-function adoptStyles(root: Document | ShadowRoot) {
-    // Constructed, not a <style> element, so a strict style-src allows it.
-    sheet ??= (() => {
-        const created = new CSSStyleSheet();
-        created.replaceSync(styles);
-        return created;
-    })();
-    if (!root.adoptedStyleSheets.includes(sheet)) {
-        root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
-    }
-}
-
 export class BookView {
     private readonly slots: Slot[] = [];
     private current: Slot | undefined;
@@ -197,7 +185,7 @@ export class BookView {
             total += item.positions;
         }
         this.positionCount = total;
-        adoptStyles(element.getRootNode() as Document | ShadowRoot);
+        adoptStyles(element, styles);
         element.classList.add("chek-book");
         if (element.tabIndex < 0) {
             element.tabIndex = 0;
