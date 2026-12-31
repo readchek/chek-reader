@@ -25,13 +25,16 @@ export class ScrollHold {
     /**
      * Lets go if the column was moved. A page above growing moves the page
      * alone, or the scroll alone when the browser makes up for it; only
-     * scrolling moves both. Places are rounded, so 2 pixels aren't a move.
+     * scrolling moves both. Resizing the view can move both too, and says
+     * nothing about the reader, so the next `restore` settles it. Places are rounded, so 2 pixels aren't a move.
      */
     check() {
         if (!this.held)
             return;
         const now = this.place();
         const { at } = this.held;
+        if (now.width !== at.width || now.height !== at.height)
+            return;
         if (Math.abs(now.scroll - at.scroll) > 2 && Math.abs(now.page - at.page) > 2)
             this.release();
     }

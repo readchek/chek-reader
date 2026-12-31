@@ -168,6 +168,8 @@ export class ComicView {
     private readonly opened = new ScrollHold(() => ({
         scroll: this.element.scrollTop,
         page: this.slots[this.openedAt]?.getBoundingClientRect().top ?? 0,
+        width: this.element.clientWidth,
+        height: this.element.clientHeight,
     }));
     private openedAt = 0;
 
@@ -638,8 +640,23 @@ export class ComicView {
             return false;
         }
         this.opened.release();
-        this.element.scrollBy({ top: direction * this.element.clientHeight * 0.85, behavior: reducesMotion() ? "auto" : "smooth" });
+        this.element.scrollBy({ top: direction * this.element.clientHeight * 0.85, behavior: reducesMotion() || this.isLoadingAbove() ? "auto" : "smooth" });
         return true;
+    }
+
+    /**
+     * Whether a page that's still to load is close above. The browser makes
+     * up for one taking its real height, but not in the middle of a smooth
+     * scroll, which would end up further back than it began.
+     */
+    private isLoadingAbove(): boolean {
+        const reach = this.element.getBoundingClientRect().top - this.element.clientHeight * 1.5;
+        for (let index = this.start; index >= 0; index--) {
+            const slot = this.slots[index]!;
+            if (slot.getBoundingClientRect().bottom < reach) return false;
+            if (!slot.querySelector("img")) return true;
+        }
+        return false;
     }
 
     // MARK: - Reporting
