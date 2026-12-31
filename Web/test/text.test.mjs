@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { makeSlugs, markdownHtml } from "../dist/markdown.js";
+import { makeSlugs, markdownHtml, renderMarkdown } from "../dist/markdown.js";
 import { TextBook } from "../dist/text.js";
 
 // These follow the Swift package's PlainTextTests and MarkdownTests, so the
@@ -162,12 +162,31 @@ test("unclosed Markdown inline syntax is read once", { timeout: 60_000 }, () => 
     }
 });
 
+// Each line break used to put the whole paragraph together again to see whether
+// it ended with two spaces: this took 29 seconds.
+test("a long Markdown paragraph's line breaks are read once", { timeout: 60_000 }, () => {
+    const start = Date.now();
+    const html = markdownHtml("a  \n".repeat(100_000));
+    assert.ok(Date.now() - start < 10_000, `took ${Date.now() - start} ms`);
+    assert.equal(html.length, 700_003);
+    assert.ok(html.startsWith("<p>a<br/>\na<br/>\n"));
+    assert.equal(markdownHtml("a &#32;&#32;\nb \nc`x`  \nd"), "<p>a<br/>\nb \nc<code>x</code><br/>\nd</p>");
+});
+
 test("many Markdown headings are read once", { timeout: 60_000 }, async () => {
     const start = Date.now();
     const book = await TextBook.markdown(blob("## a\n\n".repeat(30_000) + "# b\n"), "notes.md");
     assert.ok(Date.now() - start < 20_000, `took ${Date.now() - start} ms`);
     assert.equal(book.readingOrder.length, 30_001);
     assert.equal(book.metadata.title, "b");
+});
+
+test("a Markdown file of 200,000 headings opens", { timeout: 120_000 }, () => {
+    // The lowest heading level was found by passing every level to Math.min
+    // as an argument, which overflows the stack past about 120,000 of them.
+    const { documents, metadata } = renderMarkdown("# a\n".repeat(200_000), "notes.md");
+    assert.equal(documents.length, 200_000);
+    assert.equal(metadata.title, "a");
 });
 
 test("heading ids are unique", () => {

@@ -82,3 +82,23 @@ test("a ZIP over the limits is refused", async () => {
     await assert.rejects(archive.text("big"), ZipError);
     await assert.rejects(ZipArchive.open(new Blob(["not a zip"])), ZipError);
 });
+
+test("a damaged entry fails with ZipError, not the runtime's own error", async () => {
+    const whole = Buffer.from(await zip([["a.xhtml", "<p>Some text that deflates.</p>".repeat(40), true]]).arrayBuffer());
+    // The deflated data starts after the 30-byte header and the 7-byte name.
+    const cut = Buffer.from(whole);
+    cut.fill(0xff, 37, 45);
+    await assert.rejects((await ZipArchive.open(new Blob([cut]))).text("a.xhtml"), ZipError);
+    // Data that ends early: the directory gives it fewer bytes than it has.
+    const short = Buffer.from(whole);
+    short.writeUInt32LE(10, short.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])) + 20);
+    await assert.rejects((await ZipArchive.open(new Blob([short]))).text("a.xhtml"), ZipError);
+});
+
+test("a stored entry is held to the limit by its data, not the size its directory gives", async () => {
+    const bytes = Buffer.from(await zip([["big", "x".repeat(200), false]]).arrayBuffer());
+    bytes.writeUInt32LE(5, bytes.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])) + 24);
+    const archive = await ZipArchive.open(new Blob([bytes]), { entries: 10, entrySize: 100 });
+    assert.equal(archive.size("big"), 5);
+    await assert.rejects(archive.read("big"), ZipError);
+});

@@ -127,6 +127,19 @@ import Testing
         #expect(rendered.utf8.count == length, "\(pattern)")
     }
 
+    /// The web package took 29 seconds over this paragraph's line breaks.
+    /// The two must agree on what a hard break is, whatever the spaces
+    /// before it came from.
+    @Test(.timeLimit(.minutes(2))) func readsALongParagraphsLineBreaksOnce() {
+        let start = Date()
+        let rendered = html(String(repeating: "a  \n", count: 100_000))
+        let elapsed = Date().timeIntervalSince(start)
+        #expect(elapsed < 20, "took \(elapsed) seconds")
+        #expect(rendered.utf8.count == 700_003)
+        #expect(rendered.hasPrefix("<p>a<br/>\na<br/>\n"))
+        #expect(html("a &#32;&#32;\nb \nc`x`  \nd") == "<p>a<br/>\nb \nc<code>x</code><br/>\nd</p>")
+    }
+
     /// Every chapter used to look through every heading for its title.
     @Test(.timeLimit(.minutes(2))) func readsManyHeadingsOnce() async throws {
         let start = Date()

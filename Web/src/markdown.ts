@@ -43,7 +43,8 @@ export function renderMarkdown(
     // once, so a document with one title and several sections is split at
     // the sections.
     const levels = blocks.flatMap((block) => (block.kind === "heading" ? [block.level] : []));
-    const lowest = levels.length > 0 ? Math.min(...levels) : undefined;
+    // Not `Math.min(...levels)`: spreading over a hundred thousand headings overflows the stack.
+    const lowest = levels.length > 0 ? levels.reduce((least, level) => Math.min(least, level)) : undefined;
     const splitLevel = [1, 2, 3].find((level) => levels.filter((l) => l === level).length > 1) ?? lowest ?? 0;
 
     // Give headings ids and decide which chapter each block goes in.
@@ -744,6 +745,46 @@ class Budget {
     }
 }
 
+/**
+ * The XHTML written so far, and how many spaces it ends with. Asking a long
+ * string whether it ends with two spaces, once for every line break, made
+ * the runtime put the whole string together again each time.
+ */
+class Output {
+    private readonly pieces: string[] = [];
+    /** How many spaces the text ends with. */
+    spaces = 0;
+
+    add(piece: string) {
+        if (piece === "") {
+            return;
+        }
+        let end = piece.length;
+        while (end > 0 && piece.charCodeAt(end - 1) === 0x20) {
+            end -= 1;
+        }
+        this.spaces = end === 0 ? this.spaces + piece.length : piece.length - end;
+        this.pieces.push(piece);
+    }
+
+    /** Removes the spaces the text ends with. */
+    trimSpaces() {
+        while (this.spaces > 0) {
+            const last = this.pieces.pop()!;
+            if (last.length > this.spaces) {
+                this.pieces.push(last.slice(0, last.length - this.spaces));
+                this.spaces = 0;
+            } else {
+                this.spaces -= last.length;
+            }
+        }
+    }
+
+    get text(): string {
+        return this.pieces.join("");
+    }
+}
+
 /** Renders Markdown's inline syntax as XHTML: emphasis, code, links, images, line breaks and escapes. */
 class Inline {
     /** `resolveLink` rewrites a link's destination, or returns null to drop the link and keep its text. */
@@ -755,20 +796,20 @@ class Inline {
     }
 
     private renderCharacters(text: string[], depth: number, budget: Budget): string {
-        let html = "";
+        const html = new Output();
         let index = 0;
         while (index < text.length) {
             const character = text[index]!;
             const next = text[index + 1];
             if (character === "\\") {
                 if (next === "\n") {
-                    html += "<br/>\n";
+                    html.add("<br/>\n");
                     index += 2;
                 } else if (next !== undefined && /[\p{P}\p{S}]/u.test(next)) {
-                    html += escapeXhtml(next);
+                    html.add(escapeXhtml(next));
                     index += 2;
                 } else {
-                    html += "\\";
+                    html.add("\\");
                     index += 1;
                 }
             } else if (character === "`") {
@@ -779,10 +820,10 @@ class Inline {
                     if ([...code].length > 2 && code.startsWith(" ") && code.endsWith(" ")) {
                         code = code.slice(1, -1);
                     }
-                    html += `<code>${escapeXhtml(code)}</code>`;
+                    html.add(`<code>${escapeXhtml(code)}</code>`);
                     index = close + run;
                 } else {
-                    html += "`".repeat(run);
+                    html.add("`".repeat(run));
                     index += run;
                 }
             } else if (character === "!" && next === "[") {
@@ -792,11 +833,11 @@ class Inline {
                     // at can't be loaded. Its description stands in.
                     const alt = text.slice(link.labelStart, link.labelEnd).join("");
                     if (alt) {
-                        html += `<span class="image">${escapeXhtml(alt)}</span>`;
+                        html.add(`<span class="image">${escapeXhtml(alt)}</span>`);
                     }
                     index = link.end;
                 } else {
-                    html += "!";
+                    html.add("!");
                     index += 1;
                 }
             } else if (character === "[") {
@@ -808,13 +849,13 @@ class Inline {
                     const href = this.resolveLink(link.destination);
                     if (href !== null) {
                         const title = link.title === undefined ? "" : ` title="${escapeXhtml(link.title)}"`;
-                        html += `<a href="${escapeXhtml(href)}"${title}>${label}</a>`;
+                        html.add(`<a href="${escapeXhtml(href)}"${title}>${label}</a>`);
                     } else {
-                        html += label;
+                        html.add(label);
                     }
                     index = link.end;
                 } else {
-                    html += "[";
+                    html.add("[");
                     index += 1;
                 }
             } else if (character === "<") {
@@ -830,10 +871,10 @@ class Inline {
                 if (url !== undefined) {
                     const shown = escapeXhtml(contents);
                     const href = this.resolveLink(url);
-                    html += href !== null ? `<a href="${escapeXhtml(href)}">${shown}</a>` : shown;
+                    html.add(href !== null ? `<a href="${escapeXhtml(href)}">${shown}</a>` : shown);
                     index = close + 1;
                 } else {
-                    html += "&lt;";
+                    html.add("&lt;");
                     index += 1;
                 }
             } else if (character === "*" || character === "_" || character === "~") {
@@ -842,30 +883,31 @@ class Inline {
                 if (match) {
                     const [tag, length, close] = match;
                     const inner = this.renderCharacters(text.slice(index + length, close), depth + 1, budget);
-                    html += `<${tag}>${inner}</${tag}>`;
+                    html.add(`<${tag}>${inner}</${tag}>`);
                     index = close + length;
                 } else {
-                    html += character.repeat(run);
+                    html.add(character.repeat(run));
                     index += run;
                 }
             } else if (character === "&") {
                 const [decoded, length] = entity(text, index);
-                html += decoded;
+                html.add(decoded);
                 index += length;
             } else if (character === "\n") {
                 // Two trailing spaces make a hard break.
-                if (html.endsWith("  ")) {
-                    html = html.replace(/ +$/, "") + "<br/>\n";
+                if (html.spaces >= 2) {
+                    html.trimSpaces();
+                    html.add("<br/>\n");
                 } else {
-                    html += "\n";
+                    html.add("\n");
                 }
                 index += 1;
             } else {
-                html += escapeXhtml(character);
+                html.add(escapeXhtml(character));
                 index += 1;
             }
         }
-        return html;
+        return html.text;
     }
 }
 
