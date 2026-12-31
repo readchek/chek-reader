@@ -213,6 +213,14 @@ import Testing
         #expect(css == Data("body { margin: 0 }".utf8))
     }
 
+    @Test func stopsWhenCancelledReadingTheContents() async {
+        let files = Dictionary(EPUBFixture.epub3, uniquingKeysWith: { first, _ in first })
+        let provider = DictionaryProvider(files: files, cancelledAt: "OEBPS/nav.xhtml")
+        await #expect(throws: ReaderError.cancelled) {
+            _ = try await EPUBModule.open(.provider(provider), format: .epub, limits: .default)
+        }
+    }
+
     @Test func opensFromAURLReadingOnlyWhatItNeeds() async throws {
         let server = RangeServer(EPUBFixture.book(EPUBFixture.epub3))
         let publication = try await EPUBModule.open(.remote(server.url, server.options()), format: .epub, limits: .default)
@@ -243,10 +251,12 @@ import Testing
 
 private struct DictionaryProvider: ResourceProvider {
     let files: [String: String]
+    var cancelledAt: String?
 
     var format: ReaderFormat? { .epub }
 
     func data(at href: String) async throws -> Data {
+        if href == cancelledAt { throw CancellationError() }
         guard let content = files[href] else {
             throw ReaderError.malformed(reason: "No resource at \(href).")
         }

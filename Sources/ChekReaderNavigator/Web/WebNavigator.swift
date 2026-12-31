@@ -65,6 +65,8 @@ final class WebNavigator: ReaderNavigator {
     @ObservationIgnored private let dataStore = WKWebsiteDataStore.nonPersistent()
     /// Increases with every navigation, so a superseded one is dropped.
     @ObservationIgnored private var generation = 0
+    /// Increases with every change of preferences, so a superseded one stops.
+    @ObservationIgnored private var change = 0
     /// Loads the resources next to the one on screen.
     @ObservationIgnored private var preloading: Task<Void, Never>?
     /// The page-turning view, when there is one. Turns then animate, and
@@ -73,7 +75,7 @@ final class WebNavigator: ReaderNavigator {
     /// The size pages are laid out at, for snapshots of pages off screen.
     @ObservationIgnored var viewportSize: CGSize = .zero {
         didSet {
-            if viewportSize != oldValue { snapshots.removeAll() }
+            if viewportSize != oldValue { forgetSnapshots() }
         }
     }
     /// Pictures of pages for the page turn, by page.
@@ -81,6 +83,9 @@ final class WebNavigator: ReaderNavigator {
     /// Snapshots being taken, so a page is only pictured once.
     @ObservationIgnored private var snapshotting: [BookPosition: Task<CGImage?, Never>] = [:]
     @ObservationIgnored private var lastSnapshot: Task<CGImage?, Never>?
+    /// Increases when pages change how they look, so a picture begun before
+    /// the change isn't kept.
+    @ObservationIgnored private var look = 0
     @ObservationIgnored let isRightToLeft: Bool
     #if os(iOS)
     /// The page's background, read from the latest picture of it.
@@ -208,22 +213,27 @@ final class WebNavigator: ReaderNavigator {
     func apply(_ preferences: ReaderPreferences) async {
         self.preferences = preferences
         pageTransition = preferences.pageTransition
-        snapshots.removeAll()
+        forgetSnapshots()
         generation += 1
-        let current = generation
+        // Turning the page meanwhile doesn't stop the rest of the pages from
+        // changing. Only another change does.
+        change += 1
+        let current = change
         let arguments = ReaderScript.preferenceArguments(preferences)
         // The page on screen first, so the reader sees the change soonest.
         let ordered = slots.sorted { ($0.resource == resourceIndex ? 0 : 1) < ($1.resource == resourceIndex ? 0 : 1) }
         for slot in ordered {
             let resource = slot.resource
             let ready = await isReady(slot, for: resource)
-            guard current == generation else { return }
+            guard current == change else { return }
             guard ready else { continue }
             guard let state = await call("chekReader.setPreferences({ fontScale, theme, font, lineHeight, marginScale }, generation)", arguments, in: slot) else {
                 continue
             }
             guard slot.resource == resource else { continue }
             slot.state = state
+            // Pages pictured since the change began still had the old look.
+            forgetSnapshots()
             if slot.resource == resourceIndex {
                 report(slot)
             }
@@ -297,7 +307,11 @@ final class WebNavigator: ReaderNavigator {
     /// screen are pictured without moving to them.
     func snapshot(of position: BookPosition) async -> CGImage? {
         if let image = snapshots[position] { return image }
-        if let running = snapshotting[position] { return await running.value }
+        if let running = snapshotting[position] {
+            let look = look
+            let image = await running.value
+            return look == self.look ? image : await snapshot(of: position)
+        }
         // One at a time, since picturing a page moves a web page.
         let previous = lastSnapshot
         let task = Task { [weak self] () -> CGImage? in
@@ -307,7 +321,10 @@ final class WebNavigator: ReaderNavigator {
         }
         snapshotting[position] = task
         lastSnapshot = task
+        let look = look
         let image = await task.value
+        // Another task may be picturing the page as it looks now.
+        guard look == self.look else { return await snapshot(of: position) }
         snapshotting[position] = nil
         if let image {
             snapshots[position] = image
@@ -317,6 +334,12 @@ final class WebNavigator: ReaderNavigator {
             #endif
         }
         return image
+    }
+
+    private func forgetSnapshots() {
+        look += 1
+        snapshots.removeAll()
+        snapshotting.removeAll()
     }
 
     /// Pictures a page by moving a web page to it. A web view only draws

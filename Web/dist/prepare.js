@@ -81,7 +81,8 @@ export async function prepare(book, path) {
         const local = element.localName.toLowerCase();
         for (const name of loading[local] ?? []) {
             const value = element.getAttribute(name);
-            if (value === null) {
+            // A picture written into the page itself loads nothing.
+            if (value === null || /^\s*data:image\//i.test(value)) {
                 continue;
             }
             const rewritten = reference(value);

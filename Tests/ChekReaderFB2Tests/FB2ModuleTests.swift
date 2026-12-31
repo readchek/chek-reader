@@ -116,6 +116,15 @@ import Testing
         #expect(notes.contains("<a href=\"section-0001.xhtml#ch1\">Back</a>"))
     }
 
+    @Test(arguments: ["javascript:alert(1)", " JavaScript:alert(1)", "java&#9;script:alert(1)", "java&#10;script:alert(1)", "&#13;javascript&#13;:alert(1)"])
+    func dropsScriptLinks(_ href: String) async throws {
+        let publication = try await open(FB2Fixture.minimal(body: """
+        <section><p><a xmlns:l="http://www.w3.org/1999/xlink" l:href="\(href)">run</a></p></section>
+        """))
+        let document = try await text(at: #require(publication.readingOrder.first).href, in: publication)
+        #expect(document.contains("<a>run</a>"))
+    }
+
     @Test func decodesImagesAndTheCover() async throws {
         let publication = try await open(FB2Fixture.book)
         #expect(publication.resources.map(\.href) == ["styles/fb2.css", "images/cover.jpg"])

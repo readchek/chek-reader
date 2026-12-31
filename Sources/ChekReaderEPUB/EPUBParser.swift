@@ -92,7 +92,7 @@ struct EPUBParser {
         }
 
         try ReaderError.checkCancellation()
-        var navigation = await readNavigation(document, navItem: navItem, itemsByID: itemsByID)
+        var navigation = try await readNavigation(document, navItem: navItem, itemsByID: itemsByID)
         if navigation.landmarks.isEmpty {
             navigation.landmarks = document.guide
         }
@@ -168,11 +168,13 @@ struct EPUBParser {
         _ document: PackageDocument,
         navItem: PackageDocument.Item?,
         itemsByID: [String: PackageDocument.Item]
-    ) async -> EPUBNavigation {
+    ) async throws(ReaderError) -> EPUBNavigation {
         var navigation = EPUBNavigation()
         if let navItem {
             do {
                 navigation = try EPUBNavigation(navDocument: await xml(at: navItem.path), path: navItem.path)
+            } catch .cancelled {
+                throw .cancelled
             } catch {
                 warnings.append(PublicationWarning("The navigation document couldn't be read: \(error.localizedDescription)", href: navItem.path))
             }
@@ -192,6 +194,8 @@ struct EPUBParser {
                 if navigation.pageList.isEmpty {
                     navigation.pageList = ncx.pageList
                 }
+            } catch .cancelled {
+                throw .cancelled
             } catch {
                 warnings.append(PublicationWarning("The NCX couldn't be read: \(error.localizedDescription)", href: ncxItem.path))
             }
