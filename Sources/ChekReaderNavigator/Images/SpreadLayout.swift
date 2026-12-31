@@ -31,4 +31,22 @@ struct SpreadLayout: Equatable, Sendable {
         guard start > 0 else { return nil }
         return isSpread ? max(start - 2, 0) : start - 1
     }
+
+    /// The page a turn from the screen `page` is on goes to, if any.
+    func turned(from page: Int, forward: Bool) -> Int? {
+        let start = start(of: page)
+        return (forward ? startAfter(start) : startBefore(start)).map(place(of:))
+    }
+
+    /// The page to say you're on once the screen that starts at `start`
+    /// shows: its first, except that the last spread is the last page,
+    /// since both have been reached and nothing follows.
+    func place(of start: Int) -> Int {
+        partner(of: start) == pageCount - 1 ? pageCount - 1 : start
+    }
+
+    /// Whether `page` and `other` are on the same screen.
+    func isTogether(_ page: Int, _ other: Int) -> Bool {
+        start(of: page) == start(of: other)
+    }
 }

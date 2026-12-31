@@ -140,6 +140,11 @@ final class ImageStripController: UIViewController, UICollectionViewDataSource, 
 
     // MARK: - ImagePaging
 
+    /// A column shows its pages one after another.
+    var layout: SpreadLayout {
+        SpreadLayout(pageCount: navigator.pageCount)
+    }
+
     func display(page: Int, animated: Bool) {
         guard page >= 0, page < navigator.pageCount, page != reportedIndex || reportedEdge != nil else { return }
         guard hasPlacedStart else {

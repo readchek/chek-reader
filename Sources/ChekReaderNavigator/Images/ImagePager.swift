@@ -146,15 +146,20 @@ final class ImagePagerController: UIPageViewController, UIPageViewControllerData
         }
         #endif
         guard wide != isSpread else { return }
+        // Turning the device regroups the pages, keeping the one you're on,
+        // which can be the second of the two in view.
+        var place = currentIndex
+        if let shown = place, let index = navigator.index, layout.isTogether(shown, index) {
+            place = index
+        }
         isSpread = wide
-        // Turning the device regroups the pages, keeping the one in view.
-        if let currentIndex {
-            setViewControllers(pages(for: .page(layout.start(of: currentIndex))), direction: .forward, animated: false)
+        if let place {
+            setViewControllers(pages(for: .page(layout.start(of: place))), direction: .forward, animated: false)
         }
     }
 
     /// Which pages show together.
-    private var layout: SpreadLayout {
+    var layout: SpreadLayout {
         SpreadLayout(pageCount: navigator.pageCount, isSpread: isSpread)
     }
 
@@ -234,7 +239,7 @@ final class ImagePagerController: UIPageViewController, UIPageViewControllerData
     private func didSettle(on slot: Slot) {
         switch slot {
         case .page(let index):
-            navigator.didShow(index)
+            navigator.didShow(layout.place(of: index))
             navigator.didShowEdge(nil)
         case .outside(.edge(let edge)):
             navigator.didShowEdge(edge)
