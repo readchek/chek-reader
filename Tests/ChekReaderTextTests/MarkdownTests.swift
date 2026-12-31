@@ -181,5 +181,34 @@ import Testing
         #expect(slugs.make(from: "Hello, World!") == "hello-world")
         #expect(slugs.make(from: "Hello World") == "hello-world-1")
         #expect(slugs.make(from: "2024") == "section-2024")
+        // A numbered id is taken by whichever heading gets it first.
+        #expect(["A", "A", "A 1", "A"].map { slugs.make(from: $0) } == ["a", "a-1", "a-1-1", "a-2"])
+        #expect(["B 1", "B", "B"].map { slugs.make(from: $0) } == ["b-1", "b", "b-2"])
+        #expect(["हिन्दी", "ΟΔΟΣ", "Cafe\u{301}"].map { slugs.make(from: $0) } == ["हिन्दी", "οδοσ", "café"])
+    }
+
+    @Test(arguments: [
+        ("Chapter [1] begins", "Chapter [1] begins"),
+        ("See [the *map*](a.md) now", "See the map now"),
+        ("![Logo](a(b).png) Name", "Logo Name"),
+        ("“_Moby Dick_” reread", "“Moby Dick” reread"),
+        ("_Emma_’s World", "Emma’s World"),
+        ("a[i][j] indexing", "a[i][j] indexing"),
+        ("The snake_case _name_", "The snake_case name"),
+        ("Open [bracket", "Open [bracket"),
+        ("é_é (aside) ok", "é_é (aside) ok"),
+        ("[a [b](c) d](e) f", "a b d f"),
+    ])
+    func headingTextKeepsWhatIsNotMarkdown(_ heading: String, _ expected: String) {
+        #expect(MarkdownParser.plain(heading) == expected)
+    }
+
+    @Test func headingTextIsReadInOnePass() {
+        for unit in ["[", "[a](", "[[a](b)", "_"] {
+            let growth = Scaling.growth(from: 2_000) { count in
+                _ = MarkdownParser.plain(String(repeating: unit, count: count))
+            }
+            #expect(growth.isLinear, "\(unit) \(growth)")
+        }
     }
 }

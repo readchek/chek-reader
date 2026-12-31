@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { makeSlugs, markdownHtml, renderMarkdown } from "../dist/markdown.js";
+import { makeSlugs, markdownHtml, plain, renderMarkdown } from "../dist/markdown.js";
 import { TextBook } from "../dist/text.js";
 
 // These follow the Swift package's PlainTextTests and MarkdownTests, so the
@@ -240,4 +240,35 @@ test("heading ids are unique", () => {
     assert.equal(slugs.make("Hello, World!"), "hello-world");
     assert.equal(slugs.make("Hello World"), "hello-world-1");
     assert.equal(slugs.make("2024"), "section-2024");
+    // A numbered id is taken by whichever heading gets it first.
+    assert.deepEqual(["A", "A", "A 1", "A"].map((heading) => slugs.make(heading)), ["a", "a-1", "a-1-1", "a-2"]);
+    assert.deepEqual(["B 1", "B", "B"].map((heading) => slugs.make(heading)), ["b-1", "b", "b-2"]);
+    assert.deepEqual(["हिन्दी", "ΟΔΟΣ", "Cafe\u0301"].map((heading) => slugs.make(heading)), ["हिन्दी", "οδοσ", "café"]);
+});
+
+test("heading text keeps what isn't Markdown", () => {
+    for (const [heading, expected] of [
+        ["Chapter [1] begins", "Chapter [1] begins"],
+        ["See [the *map*](a.md) now", "See the map now"],
+        ["![Logo](a(b).png) Name", "Logo Name"],
+        ["“_Moby Dick_” reread", "“Moby Dick” reread"],
+        ["_Emma_’s World", "Emma’s World"],
+        ["a[i][j] indexing", "a[i][j] indexing"],
+        ["The snake_case _name_", "The snake_case name"],
+        ["Open [bracket", "Open [bracket"],
+        ["é_é (aside) ok", "é_é (aside) ok"],
+        ["[a [b](c) d](e) f", "a b d f"],
+    ]) {
+        assert.equal(plain(heading), expected);
+    }
+});
+
+test("only a Roman numeral alone splits plain text", async () => {
+    const book = async (word) => (await TextBook.plainText(blob(`${word}\n\nOne.\n\n${word}\n\nTwo.`), "a.txt")).toc.length;
+    for (const numeral of ["XIV", "iv", "I.", "LXXXVIII", "IIII"]) {
+        assert.equal(await book(numeral), 2, numeral);
+    }
+    for (const word of ["Civil", "Ill", "Li", "ILL"]) {
+        assert.equal(await book(word), 0, word);
+    }
 });

@@ -127,7 +127,11 @@ struct PlainTextParser {
             return words.count <= 12
         }
         // A Roman numeral alone, as some novels number their chapters.
-        return words.count == 1 && first.count <= 7 && first.allSatisfy { "ivxlc".contains($0) }
+        // In one case, since "Li" is a name, and spelled as a numeral is,
+        // since "Civil" and "Ill" are words. Some old books write 4 as IIII.
+        let word = String(words[0])
+        return words.count == 1 && (word == first || word == word.uppercased())
+            && first.wholeMatch(of: /c{0,3}(xc|xl|l?x{0,3})(ix|iv|v?i{0,4})/) != nil
     }
 
     /// Project Gutenberg's header fields.

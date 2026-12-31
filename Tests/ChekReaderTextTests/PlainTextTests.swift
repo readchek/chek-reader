@@ -85,7 +85,12 @@ import Testing
 
     @Test func headingDetection() {
         #expect(PlainTextParser.isHeading("Chapter 12. The Storm"))
-        #expect(PlainTextParser.isHeading("XIV"))
+        for numeral in ["XIV", "iv", "I.", "LXXXVIII", "IIII"] {
+            #expect(PlainTextParser.isHeading(numeral), "\(numeral)")
+        }
+        for word in ["Civil", "Ill", "Li", "ILL"] {
+            #expect(!PlainTextParser.isHeading(word), "\(word)")
+        }
         #expect(!PlainTextParser.isHeading("I went to the shore."))
         #expect(!PlainTextParser.isHeading("Chapter after chapter the story went on and on, never ending, until the keeper slept at last."))
     }
