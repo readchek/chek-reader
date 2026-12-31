@@ -192,7 +192,10 @@ function navList(list: Element, base: string): TocItem[] {
             items.push({ title, href, children });
         } else {
             // A heading with no link of its own groups its children.
-            items.push(...children);
+            // One at a time: spreading a list of over a hundred thousand overflows the stack.
+            for (const child of children) {
+                items.push(child);
+            }
         }
     }
     return items;
@@ -213,7 +216,10 @@ function ncxPoints(parent: Element, base: string): TocItem[] {
         if (href && title) {
             items.push({ title, href, children });
         } else {
-            items.push(...children);
+            // One at a time: spreading a list of over a hundred thousand overflows the stack.
+            for (const child of children) {
+                items.push(child);
+            }
         }
     }
     return items;

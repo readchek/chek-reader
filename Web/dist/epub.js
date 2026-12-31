@@ -176,7 +176,10 @@ function navList(list, base) {
         }
         else {
             // A heading with no link of its own groups its children.
-            items.push(...children);
+            // One at a time: spreading a list of over a hundred thousand overflows the stack.
+            for (const child of children) {
+                items.push(child);
+            }
         }
     }
     return items;
@@ -196,7 +199,10 @@ function ncxPoints(parent, base) {
             items.push({ title, href, children });
         }
         else {
-            items.push(...children);
+            // One at a time: spreading a list of over a hundred thousand overflows the stack.
+            for (const child of children) {
+                items.push(child);
+            }
         }
     }
     return items;

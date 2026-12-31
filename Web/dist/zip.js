@@ -105,6 +105,10 @@ export class ZipArchive {
         }
         const data = this.blob.slice(start, end);
         if (entry.method === 0) {
+            // A stored entry is as long as its data, whatever size the directory gives.
+            if (data.size > this.limits.entrySize) {
+                throw new ZipError(`${path} is larger than the limit of ${this.limits.entrySize} bytes.`);
+            }
             return new Blob([data], { type });
         }
         if (entry.method !== 8) {
@@ -115,17 +119,25 @@ export class ZipArchive {
         let total = 0;
         const reader = stream.getReader();
         for (;;) {
-            const { done, value } = await reader.read();
-            if (done) {
+            let chunk;
+            try {
+                chunk = await reader.read();
+            }
+            catch {
+                // Damaged or cut-short data: the stream fails with the
+                // runtime's own error, which says nothing about the entry.
+                throw new ZipError(`The archive's entry ${path} is damaged and can't be inflated.`);
+            }
+            if (chunk.done) {
                 break;
             }
-            total += value.byteLength;
+            total += chunk.value.byteLength;
             // The directory's size can lie; the inflated bytes can't.
             if (total > this.limits.entrySize) {
-                await reader.cancel();
+                await reader.cancel().catch(() => undefined);
                 throw new ZipError(`${path} inflates past the limit of ${this.limits.entrySize} bytes.`);
             }
-            chunks.push(value);
+            chunks.push(chunk.value);
         }
         return new Blob(chunks, { type });
     }
