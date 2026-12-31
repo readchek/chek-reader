@@ -58,7 +58,7 @@ Before you push, build and test whatever you changed. If your environment can't 
 ## Gotchas
 
 - `Sources/ChekReaderNavigator/Resources/reader.js` and `Web/dist` are build output that's committed. Edit the TypeScript, rebuild and commit both; CI fails when they differ.
-- The tests in `Scripts/Reader` run in real browsers. They need `npx playwright install webkit chromium` once, and `READER_BROWSER` picks one. The Reader script workflow skips draft pull requests, so run them yourself.
+- The tests in `Scripts/Reader` run in real browsers. They need `npx playwright install --with-deps webkit chromium` once (on Linux, WebKit needs system packages), and `READER_BROWSER` picks one. The Reader script workflow skips draft pull requests, so run them yourself.
 - Linux CI runs in `swift:6.4-noble` with `libarchive-dev`. Run that image to reproduce it from a machine without Linux.
 - The apps pin this package: the iOS app to a release tag, the web app to a commit, and Android keeps its own copy of `Web/dist`. A fix reaches them only when each pin moves.
 - A release is only a tag, made by the Release workflow. Ask a maintainer before running it.
