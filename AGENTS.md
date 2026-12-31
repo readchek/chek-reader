@@ -80,6 +80,7 @@ Before you push, build and test whatever you changed. If your environment can't 
 - Build fixtures in the test, as the ZIP header in `FormatSnifferTests` does. Larger test publications go in the corpus manifest with their source and license. Never commit copyrighted books.
 - Every parser bug fix comes with a test that fails without the fix.
 - Never skip, disable or loosen a test to get CI green.
+- Every parser has a `DamagedInputTests` suite, built on `Tests/ChekReaderTestSupport/DamagedInput.swift`: seed files built in the test, damaged by seeded mutations, then opened and read. A damaged file must open or throw a `ReaderError`. The web package's is `Web/test/damaged.test.mjs`. Add a seed file when you add a format or a branch of a parser. To look harder, raise `CHEK_READER_FUZZ_ITERATIONS` (150 by default) or change `CHEK_READER_FUZZ_SEED`. A case that crashes or hangs is left in `CHEK_READER_FUZZ_DIR` and named in the output. Replay it with `CHEK_READER_FUZZ_REPLAY=<path>`, then turn it into a test of its own.
 
 ## Pull requests
 
