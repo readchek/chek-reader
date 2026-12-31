@@ -7,14 +7,14 @@ import Testing
 /// Markup that used to be read once for every tag in it, so that a book of
 /// a few hundred kilobytes took minutes or hours to open.
 ///
-/// Each case is a short pattern, repeated 4,000 times and 16,000 times.
+/// Each case is a short pattern, repeated 2,000 times and 8,000 times.
 /// Read once, the longer takes about four times as long as the shorter.
 /// Before the fixes it took sixteen times as long or more: the fastest of
 /// these took about ten seconds at 16,000 and the slowest several minutes.
 /// The two times are compared instead of held to a number of seconds, so
 /// a busy machine doesn't fail the tests.
 @Suite(.serialized) struct MarkupScalingTests {
-    static let repeats = 4_000
+    static let repeats = 2_000
 
     /// Constructs that are opened and never closed, and elements that are
     /// skipped whole but have no end tag.

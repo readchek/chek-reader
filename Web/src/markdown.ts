@@ -720,27 +720,39 @@ const entities: Record<string, string> = {
 const maxInlineDepth = 16;
 
 /**
- * How many characters the searches for the end of a code span, link or
- * emphasis may read, for each character of the text. Ordinary text uses a
- * few. Text made of thousands of openers that nothing closes would otherwise
- * be read to its end once for each of them.
+ * How far the searches for the end of a code span, link or emphasis may
+ * read, for each Unicode scalar of the text: every search pays for the
+ * scalars it passes, and together they may pass 256 times the text's length.
+ * Ordinary text uses a few times its length. Text made of openers that
+ * nothing closes would otherwise be read to its end once for each of them,
+ * so about 256 such openers at the start of a paragraph use it up, and more
+ * of them further in.
+ *
+ * The Swift package counts the same scalars, so the two run out at the same place.
  */
-const stepsPerCharacter = 256;
+const stepsPerScalar = 256;
 
-/** What's left of the characters the searches in one text may read. Once it's used up, whatever is still unread is left as text. */
+/** What's left of what the searches in one text may read. Once it's used up, whatever is still unread is left as text. */
 class Budget {
     private left: number;
 
-    constructor(characters: number) {
-        this.left = characters * stepsPerCharacter;
+    constructor(scalars: number) {
+        this.left = scalars * stepsPerScalar;
     }
 
-    /** Takes one step, or returns false when none are left. */
-    step(): boolean {
-        if (this.left <= 0) {
+    /**
+     * Pays for reading the scalars from `start` up to `end`, or returns
+     * false and gives up what's left when that's more than is left.
+     */
+    pay(start: number, end: number): boolean {
+        if (start >= end) {
+            return true;
+        }
+        if (end - start > this.left) {
+            this.left = 0;
             return false;
         }
-        this.left -= 1;
+        this.left -= end - start;
         return true;
     }
 }
@@ -959,10 +971,13 @@ function closing(
     budget: Budget,
 ): number | undefined {
     let index = start;
+    // What the search has paid for: everything before here.
+    let paid = start;
     while (index < text.length) {
-        if (!budget.step()) {
+        if (!budget.pay(paid, index + 1)) {
             return undefined;
         }
+        paid = index + 1;
         if (text[index] === "`") {
             // Delimiters inside code spans don't count.
             const run = runLength(text, index);
@@ -982,6 +997,7 @@ function closing(
         }
         index += run;
     }
+    budget.pay(paid, Math.min(index, text.length));
     return undefined;
 }
 
@@ -993,10 +1009,13 @@ function findRun(
     budget: Budget,
 ): number | undefined {
     let index = start;
+    // What the search has paid for: everything before here.
+    let paid = start;
     while (index < text.length) {
-        if (!budget.step()) {
+        if (!budget.pay(paid, index + 1)) {
             return undefined;
         }
+        paid = index + 1;
         if (text[index] === character) {
             const run = runLength(text, index);
             if (run === length) {
@@ -1007,6 +1026,7 @@ function findRun(
             index += 1;
         }
     }
+    budget.pay(paid, Math.min(index, text.length));
     return undefined;
 }
 
@@ -1019,10 +1039,13 @@ function parseLink(
     let depth = 0;
     let index = start;
     let labelEnd: number | undefined;
+    // What the search has paid for: everything before here.
+    let paid = start;
     while (index < text.length) {
-        if (!budget.step()) {
+        if (!budget.pay(paid, index + 1)) {
             return undefined;
         }
+        paid = index + 1;
         const character = text[index];
         if (character === "\\") {
             index += 1;
@@ -1037,6 +1060,7 @@ function parseLink(
         }
         index += 1;
     }
+    budget.pay(paid, Math.min(index, text.length));
     if (labelEnd === undefined || text[labelEnd + 1] !== "(") {
         return undefined;
     }
@@ -1063,10 +1087,13 @@ function parseLink(
 function matchingParenthesis(text: string[], open: number, budget: Budget): number | undefined {
     let depth = 0;
     let index = open;
+    // What the search has paid for: everything before here.
+    let paid = open;
     while (index < text.length) {
-        if (!budget.step()) {
+        if (!budget.pay(paid, index + 1)) {
             return undefined;
         }
+        paid = index + 1;
         const character = text[index];
         if (character === "\\") {
             index += 1;
@@ -1082,6 +1109,7 @@ function matchingParenthesis(text: string[], open: number, budget: Budget): numb
         }
         index += 1;
     }
+    budget.pay(paid, Math.min(index, text.length));
     return undefined;
 }
 

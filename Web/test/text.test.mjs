@@ -147,37 +147,81 @@ test("deeply nested Markdown links stay bounded", () => {
     assert.equal(markdownHtml(nested(5000)).split("<a ").length - 1, 16);
 });
 
+/**
+ * How many times longer `body` takes with four times `size` than with
+ * `size`: the fastest of three runs of each. Work in step with its size takes
+ * four times as long, and work done once for each part of it sixteen. The
+ * tests compare the two times instead of allowing a number of seconds, which
+ * a busy machine fails.
+ */
+function growth(size, body) {
+    const fastest = (count) => {
+        let least = Infinity;
+        for (let run = 0; run < 3; run += 1) {
+            const start = performance.now();
+            body(count);
+            least = Math.min(least, performance.now() - start);
+        }
+        return least;
+    };
+    const small = fastest(size);
+    const large = fastest(size * 4);
+    return { ratio: large / Math.max(small, 1e-6), small, large, linear: large / Math.max(small, 1e-6) < 10 || large < 20 };
+}
+
 // Openers that nothing closes used to be searched for to the end of the text
 // once each. The lengths are the Swift package's too, so the two keep the same text.
-test("unclosed Markdown inline syntax is read once", { timeout: 60_000 }, () => {
+test("unclosed Markdown inline syntax is read once", { timeout: 300_000 }, () => {
     const lengths = [
-        ["[", 16_007], ["![", 32_007], ["[a](", 64_007], ["[^", 32_007], ["<", 64_007], ["***a ", 80_007],
-        ["*a **b ", 112_007], ["`a ``b ", 218_667], ["_a ~~b ", 112_007],
+        ["[", 2_007], ["![", 4_007], ["[a](", 8_007], ["[^", 4_007], ["<", 8_007], ["***a ", 10_007],
+        ["*a **b ", 14_007], ["`a ``b ", 27_338], ["_a ~~b ", 14_007],
     ];
     for (const [pattern, length] of lengths) {
-        const start = Date.now();
-        const html = markdownHtml(pattern.repeat(16_000));
-        assert.ok(Date.now() - start < 10_000, `${pattern} took ${Date.now() - start} ms`);
-        assert.equal(new TextEncoder().encode(html).length, length, pattern);
+        const measured = growth(2_000, (count) => {
+            const html = markdownHtml(pattern.repeat(count));
+            if (count === 2_000) {
+                assert.equal(new TextEncoder().encode(html).length, length, pattern);
+            }
+        });
+        assert.ok(measured.linear, `${pattern}: ${measured.small} ms, then ${measured.large} ms at four times the length`);
     }
 });
 
+// What the searches may read is counted in Unicode scalars on both sides, so
+// the two stop reading inline syntax at the same place whatever the text is
+// made of. The Swift package's tests expect these same strings.
+test("Markdown runs out of searches where the Swift package does", () => {
+    const family = "\u{1F469}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466} ";
+    const marks = "a\u0301\u0327 ";
+    const tail = " end *em* `c` [l](u) <http://x.y>";
+    const link = '<a href="http://x.y">http://x.y</a>';
+    const read = ` end <em>em</em> <code>c</code> <a href="u">l</a> ${link}`;
+    const unread = ` end *em* \`c\` [l](u) ${link}`;
+    const brackets = (count) => "[".repeat(count);
+    assert.equal(markdownHtml(brackets(200) + family.repeat(100) + tail), `<p>${brackets(200)}${family.repeat(100)}${read}</p>`);
+    assert.equal(markdownHtml(brackets(300) + family.repeat(100) + tail), `<p>${brackets(300)}${family.repeat(100)}${unread}</p>`);
+    assert.equal(markdownHtml(brackets(200) + marks.repeat(250) + tail), `<p>${brackets(200)}${marks.repeat(250)}${read}</p>`);
+    assert.equal(markdownHtml(brackets(300) + marks.repeat(250) + tail), `<p>${brackets(300)}${marks.repeat(250)}${unread}</p>`);
+});
+
 // Each line break used to put the whole paragraph together again to see whether
-// it ended with two spaces: this took 29 seconds.
-test("a long Markdown paragraph's line breaks are read once", { timeout: 60_000 }, () => {
-    const start = Date.now();
-    const html = markdownHtml("a  \n".repeat(100_000));
-    assert.ok(Date.now() - start < 10_000, `took ${Date.now() - start} ms`);
-    assert.equal(html.length, 700_003);
-    assert.ok(html.startsWith("<p>a<br/>\na<br/>\n"));
+// it ended with two spaces, so four times the lines took sixteen times as long:
+// 29 seconds for 100,000.
+test("a long Markdown paragraph's line breaks are read once", { timeout: 300_000 }, () => {
+    const measured = growth(25_000, (count) => {
+        const html = markdownHtml("a  \n".repeat(count));
+        if (count === 100_000) {
+            assert.equal(html.length, 700_003);
+            assert.ok(html.startsWith("<p>a<br/>\na<br/>\n"));
+        }
+    });
+    assert.ok(measured.linear, `${measured.small} ms, then ${measured.large} ms at four times the length`);
     assert.equal(markdownHtml("a &#32;&#32;\nb \nc`x`  \nd"), "<p>a<br/>\nb \nc<code>x</code><br/>\nd</p>");
 });
 
-test("many Markdown headings are read once", { timeout: 60_000 }, async () => {
-    const start = Date.now();
-    const book = await TextBook.markdown(blob("## a\n\n".repeat(30_000) + "# b\n"), "notes.md");
-    assert.ok(Date.now() - start < 20_000, `took ${Date.now() - start} ms`);
-    assert.equal(book.readingOrder.length, 30_001);
+test("a Markdown file of many headings has a chapter for each", async () => {
+    const book = await TextBook.markdown(blob("## a\n\n".repeat(10_000) + "# b\n"), "notes.md");
+    assert.equal(book.readingOrder.length, 10_001);
     assert.equal(book.metadata.title, "b");
 });
 

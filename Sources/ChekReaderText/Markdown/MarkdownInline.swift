@@ -11,36 +11,71 @@ struct MarkdownInline {
     /// Emphasis and links nested deeper than this are left as text.
     private static let maxDepth = 16
 
-    /// How many characters the searches for the end of a code span, link or
-    /// emphasis may read, for each character of the text. Ordinary text
-    /// uses a few. Text made of thousands of openers that nothing closes
-    /// would otherwise be read to its end once for each of them.
-    private static let stepsPerCharacter = 256
+    /// How far the searches for the end of a code span, link or emphasis
+    /// may read, for each Unicode scalar of the text: every search pays
+    /// for the scalars it passes, and together they may pass 256 times
+    /// the text's length. Ordinary text uses a few times its length.
+    /// Text made of openers that nothing closes would otherwise be read
+    /// to its end once for each of them, so about 256 such openers at
+    /// the start of a paragraph use it up, and more of them further in.
+    ///
+    /// It's counted in scalars because the web package reads the text as
+    /// scalars, and the two must run out at the same place.
+    private static let stepsPerScalar = 256
 
-    /// What's left of the characters the searches in one text may read.
-    /// Once it's used up, whatever is still unread is left as text.
+    /// What's left of what the searches in one text may read. Once it's
+    /// used up, whatever is still unread is left as text.
     private final class Budget {
         private var left: Int
+        /// For the text being rendered, and each one it is inside: how
+        /// many scalars come before each of its characters.
+        private var offsets: [[Int]] = []
 
-        init(characters: Int) {
-            left = characters.multipliedReportingOverflow(by: MarkdownInline.stepsPerCharacter).partialValue
-            if left < characters { left = .max }
+        init(scalars: Int) {
+            let (product, overflow) = scalars.multipliedReportingOverflow(by: MarkdownInline.stepsPerScalar)
+            left = overflow ? .max : product
         }
 
-        /// Takes one step, or returns `false` when none are left.
-        func step() -> Bool {
-            guard left > 0 else { return false }
-            left -= 1
+        /// Starts on `text`, the label or the emphasized text inside the
+        /// one before. `leave()` goes back to that one.
+        func enter(_ text: [Character]) {
+            var scalars = [Int]()
+            scalars.reserveCapacity(text.count + 1)
+            var total = 0
+            scalars.append(0)
+            for character in text {
+                total += character.unicodeScalars.count
+                scalars.append(total)
+            }
+            offsets.append(scalars)
+        }
+
+        func leave() {
+            offsets.removeLast()
+        }
+
+        /// Pays for reading the characters from `start` up to `end` of
+        /// the text, or returns `false` and gives up what's left when
+        /// that's more than is left.
+        func pay(from start: Int, to end: Int) -> Bool {
+            guard let scalars = offsets.last, start < end else { return true }
+            let cost = scalars[min(end, scalars.count - 1)] - scalars[min(start, scalars.count - 1)]
+            guard cost <= left else {
+                left = 0
+                return false
+            }
+            left -= cost
             return true
         }
     }
 
     func render(_ text: String) -> String {
-        let characters = Array(text)
-        return render(characters, depth: 0, budget: Budget(characters: characters.count))
+        render(Array(text), depth: 0, budget: Budget(scalars: text.unicodeScalars.count))
     }
 
     private func render(_ text: [Character], depth: Int, budget: Budget) -> String {
+        budget.enter(text)
+        defer { budget.leave() }
         var html = ""
         var index = 0
         while index < text.count {
@@ -196,8 +231,11 @@ struct MarkdownInline {
     /// it follows something other than whitespace.
     private func closing(_ character: Character, length: Int, in text: [Character], from start: Int, budget: Budget) -> Int? {
         var index = start
+        // What the search has paid for: everything before here.
+        var paid = start
         while index < text.count {
-            guard budget.step() else { return nil }
+            guard budget.pay(from: paid, to: index + 1) else { return nil }
+            paid = index + 1
             if text[index] == "`" {
                 // Delimiters inside code spans don't count.
                 let run = runLength(text, at: index)
@@ -217,13 +255,17 @@ struct MarkdownInline {
             }
             index += run
         }
+        _ = budget.pay(from: paid, to: index)
         return nil
     }
 
     private func findRun(of character: Character, length: Int, in text: [Character], from start: Int, budget: Budget) -> Int? {
         var index = start
+        // What the search has paid for: everything before here.
+        var paid = start
         while index < text.count {
-            guard budget.step() else { return nil }
+            guard budget.pay(from: paid, to: index + 1) else { return nil }
+            paid = index + 1
             if text[index] == character {
                 let run = runLength(text, at: index)
                 if run == length {
@@ -234,6 +276,7 @@ struct MarkdownInline {
                 index += 1
             }
         }
+        _ = budget.pay(from: paid, to: index)
         return nil
     }
 
@@ -252,8 +295,11 @@ struct MarkdownInline {
         var depth = 0
         var index = start
         var labelEnd: Int?
+        // What the search has paid for: everything before here.
+        var paid = start
         while index < text.count {
-            guard budget.step() else { return nil }
+            guard budget.pay(from: paid, to: index + 1) else { return nil }
+            paid = index + 1
             switch text[index] {
             case "\\": index += 1
             case "[": depth += 1
@@ -265,6 +311,7 @@ struct MarkdownInline {
             if labelEnd != nil { break }
             index += 1
         }
+        _ = budget.pay(from: paid, to: index)
         guard let labelEnd, labelEnd + 1 < text.count, text[labelEnd + 1] == "(" else { return nil }
         guard let close = matchingParenthesis(in: text, from: labelEnd + 1, budget: budget) else { return nil }
         var inside = String(text[(labelEnd + 2)..<close]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -284,8 +331,11 @@ struct MarkdownInline {
     private func matchingParenthesis(in text: [Character], from open: Int, budget: Budget) -> Int? {
         var depth = 0
         var index = open
+        // What the search has paid for: everything before here.
+        var paid = open
         while index < text.count {
-            guard budget.step() else { return nil }
+            guard budget.pay(from: paid, to: index + 1) else { return nil }
+            paid = index + 1
             switch text[index] {
             case "\\": index += 1
             case "(": depth += 1
@@ -298,6 +348,7 @@ struct MarkdownInline {
             }
             index += 1
         }
+        _ = budget.pay(from: paid, to: index)
         return nil
     }
 
