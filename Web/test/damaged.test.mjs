@@ -8,15 +8,16 @@
 //   CHEK_READER_FUZZ_ITERATIONS  mutations for each seed file (default 150)
 //   CHEK_READER_FUZZ_SEED        the number the mutations are drawn from
 //   CHEK_READER_FUZZ_DIR         where the case being read is kept
+//   CHEK_READER_FUZZ_REPLAY      the path of one kept case, to read only it
 //
 // Each case is written to a file before it's read and removed after, so a
 // case that fails, or hangs the process, is still there to look at. Its
-// name is `<suite>.<seed file>-<iteration>.bin`.
+// name is `<suite>.<seed file>-<iteration>.bin`, and the failure names it.
 
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import { crc32, deflateRawSync } from "node:zlib";
 import { resolveHref } from "../dist/href.js";
@@ -26,7 +27,16 @@ import { TextBook, decodeText } from "../dist/text.js";
 import { ZipArchive, ZipError } from "../dist/zip.js";
 
 const iterations = Number(process.env.CHEK_READER_FUZZ_ITERATIONS) || 150;
-const baseSeed = BigInt(process.env.CHEK_READER_FUZZ_SEED || "0x00C4E6B00C5EED01");
+const defaultSeed = 0x00c4e6b00c5eed01n;
+// A seed that isn't a number falls back to the default, as it does in Swift.
+const baseSeed = (() => {
+    try {
+        return BigInt(process.env.CHEK_READER_FUZZ_SEED || defaultSeed);
+    } catch {
+        return defaultSeed;
+    }
+})();
+const replay = process.env.CHEK_READER_FUZZ_REPLAY;
 const directory = process.env.CHEK_READER_FUZZ_DIR || join(tmpdir(), "chek-reader-damaged-input-web");
 mkdirSync(directory, { recursive: true });
 
@@ -127,6 +137,15 @@ function mutate(bytes, random) {
  * returns nothing or throws. Returns how many it read.
  */
 async function run(suite, seeds, body) {
+    if (replay) {
+        // Only the kept case, when it's one of this suite's. The count the
+        // tests check is the whole run's, so it's reported as that.
+        const match = /^([^.]+)\.(.+)-(\d+)\.bin$/.exec(basename(replay));
+        if (match && match[1] === suite) {
+            await body(readFileSync(replay), Number(match[3]), match[2]);
+        }
+        return iterations * Object.keys(seeds).length;
+    }
     let count = 0;
     for (const [name, bytes] of Object.entries(seeds)) {
         for (let iteration = 0; iteration < iterations; iteration += 1) {

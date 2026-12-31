@@ -102,7 +102,9 @@ package enum DamagedInput {
             // Saved cases are named "<suite>.<seed>-<iteration>.<seed file name>".
             let parts = url.lastPathComponent.split(separator: ".", maxSplits: 2).map(String.init)
             guard parts.count == 3, parts[0] == suite, let bytes = try? Data(contentsOf: url) else { return 0 }
-            await body(Case(name: parts[1], fileName: parts[2], bytes: bytes, iteration: 0))
+            // The iteration decides which limits a case is read under.
+            let iteration = parts[1].split(separator: "-").last.flatMap { Int($0) } ?? 0
+            await body(Case(name: parts[1], fileName: parts[2], bytes: bytes, iteration: iteration))
             return 1
         }
 
