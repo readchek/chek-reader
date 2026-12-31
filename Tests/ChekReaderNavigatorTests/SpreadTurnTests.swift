@@ -8,7 +8,10 @@ import Testing
 
 /// Turning by a key, a tap or a button while two pages show side by side.
 @MainActor
-@Suite struct SpreadTurnTests {
+@Suite final class SpreadTurnTests {
+    /// Kept here, since a navigator doesn't keep its pager.
+    private var pager: Pager?
+
     /// Stands in for the pager, which needs a screen.
     private final class Pager: ImagePaging {
         let layout: SpreadLayout
@@ -37,6 +40,7 @@ import Testing
         let navigator = ImageNavigator(controller: ReaderController(), publication: publication)
         let pager = Pager(layout: SpreadLayout(pageCount: pageCount, isSpread: true))
         navigator.pager = pager
+        self.pager = pager
         let locator = try #require(publication.locator(for: publication.readingOrder[page]))
         #expect(await navigator.go(to: locator))
         return (navigator, pager)
