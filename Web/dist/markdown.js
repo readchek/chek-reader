@@ -100,31 +100,67 @@ function nest(entries) {
     };
     return children(0);
 }
-/** A heading's text without its Markdown, for titles. */
+/**
+ * A heading's text without its Markdown, for titles. Links keep their text;
+ * brackets that aren't links, and underscores inside words, stay.
+ */
 export function plain(text) {
+    const characters = Array.from(text);
+    const closing = closingBrackets(characters);
+    // Where to go on from at a link's `]`, past its address.
+    const skips = new Map();
+    const isLink = (index) => {
+        const end = characters[index] === "[" ? closing.get(index) : undefined;
+        if (end === undefined || characters[end + 1] !== "(") {
+            return false;
+        }
+        const last = closing.get(end + 1);
+        if (last === undefined) {
+            return false;
+        }
+        skips.set(end, last + 1);
+        return true;
+    };
+    const isWord = (index) => /[\p{L}\p{M}\p{N}]/u.test(characters[index] ?? "");
     let result = "";
-    let skipping = false;
-    for (const character of text) {
-        if ("*_`~".includes(character)) {
+    let index = 0;
+    while (index < characters.length) {
+        const character = characters[index];
+        const next = skips.get(index);
+        if (next !== undefined) {
+            index = next;
             continue;
         }
-        else if (character === "]") {
-            skipping = true;
-        }
-        else if (character === "(" && skipping) {
-            continue;
-        }
-        else if (character === ")" && skipping) {
-            skipping = false;
-        }
-        else if (character === "[") {
-            continue;
-        }
-        else if (!skipping || character === " ") {
+        const dropped = "*`~".includes(character)
+            || (character === "_" && !(isWord(index - 1) && isWord(index + 1)))
+            || (character === "[" && isLink(index))
+            || (character === "!" && isLink(index + 1));
+        if (!dropped) {
             result += character;
         }
+        index += 1;
     }
     return trimSpaces(result);
+}
+/** Where each `[` and `(` is closed, found in one pass. */
+function closingBrackets(characters) {
+    const closing = new Map();
+    const open = { "]": [], ")": [] };
+    characters.forEach((character, index) => {
+        if (character === "[") {
+            open["]"].push(index);
+        }
+        else if (character === "(") {
+            open[")"].push(index);
+        }
+        else if (character === "]" || character === ")") {
+            const start = open[character].pop();
+            if (start !== undefined) {
+                closing.set(start, index);
+            }
+        }
+    });
+    return closing;
 }
 /** YAML front matter between `---` lines at the very start. Only simple `key: value` lines are read. */
 function frontMatter(text) {
@@ -159,8 +195,11 @@ class Slugs {
     used = new Map();
     make(text) {
         let slug = "";
-        for (const character of plain(text).toLowerCase()) {
-            if (/[\p{L}\p{N}_-]/u.test(character)) {
+        // One character at a time and in one normal form, as Swift does, so
+        // both give the same id. Vowel signs and accents stay with their letters.
+        const lowered = Array.from(plain(text), (character) => character.toLowerCase()).join("");
+        for (const character of lowered.normalize("NFC")) {
+            if (/[\p{L}\p{M}\p{N}_-]/u.test(character)) {
                 slug += character;
             }
             else if (character === " ") {
@@ -170,10 +209,14 @@ class Slugs {
         if (slug === "" || /^\p{N}/u.test(slug)) {
             slug = `section-${slug}`;
         }
-        const count = this.used.get(slug);
+        let count = this.used.get(slug);
         if (count !== undefined) {
+            // A heading of its own can already have the numbered id.
+            while (this.used.has(`${slug}-${count}`)) {
+                count += 1;
+            }
             this.used.set(slug, count + 1);
-            return `${slug}-${count}`;
+            slug = `${slug}-${count}`;
         }
         this.used.set(slug, 1);
         return slug;
