@@ -126,6 +126,45 @@ import Testing
         #expect(toc.map(\.href) == ["text/part0002.html#filepos\(one)", "text/part0003.html#filepos\(two)"])
     }
 
+    /// A book whose contents page is `links`, with `AAAAAAAAAA` and
+    /// `BBBBBBBBBB` standing for where its two chapters start.
+    private static func book(contents links: String) -> Data {
+        let template = """
+            <html><head><guide><reference type="toc" title="Contents" filepos=TTTTTTTTTT /></guide></head><body>\
+            <p>Contents</p>\(links)\
+            <mbp:pagebreak/><h1>Chapter One</h1><p>Hello world.</p>\
+            <mbp:pagebreak/><h1>Chapter Two</h1><p>Bye.</p></body></html>
+            """
+        func padded(_ marker: String) -> String {
+            let digits = String(template.utf8.distance(from: template.startIndex, to: template.range(of: marker)!.lowerBound))
+            return String(repeating: "0", count: 10 - digits.count) + digits
+        }
+        let text = template
+            .replacingOccurrences(of: "TTTTTTTTTT", with: padded("<p>Contents"))
+            .replacingOccurrences(of: "AAAAAAAAAA", with: padded("<h1>Chapter One"))
+            .replacingOccurrences(of: "BBBBBBBBBB", with: padded("<h1>Chapter Two"))
+        var fixture = MOBIFixture(text: text)
+        fixture.add(exth: 201, number: 0)
+        return fixture.data()
+    }
+
+    /// A link's text runs to its `</a>`. An anchor inside it that isn't a
+    /// link, as converters leave for page numbers, doesn't end it.
+    @Test(arguments: [
+        (#"<a filepos=AAAAAAAAAA>Chapter <b>One</b></a><br/><a filepos=BBBBBBBBBB><i>Chapter</i> Two</a>"#, ["Chapter One", "Chapter Two"]),
+        (#"<a filepos=AAAAAAAAAA>Chapter <a id="p1"/>One</a><br/><a filepos=BBBBBBBBBB>Chapter<a name="x"/> Two</a>"#, ["Chapter One", "Chapter Two"]),
+        // The first `</a>` after a link ends its text, whichever tag it closes.
+        (#"<a filepos=AAAAAAAAAA>Chapter <a name="p1"></a>One</a><br/><a filepos=BBBBBBBBBB>Chapter Two</a>"#, ["Chapter", "Chapter Two"]),
+        (#"<a filepos=AAAAAAAAAA><a name="p1"/>Chapter One</a><br/><a filepos=BBBBBBBBBB><a name="p2"></a>Chapter Two</a>"#, ["Chapter One"]),
+        (#"<A filepos=AAAAAAAAAA>Chapter One</A><br/><A filepos=BBBBBBBBBB>Chapter Two</A>"#, ["Chapter One", "Chapter Two"]),
+        // No end tag anywhere: no titles.
+        (#"<a filepos=AAAAAAAAAA>Chapter One<br/><a filepos=BBBBBBBBBB>Chapter Two"#, []),
+    ])
+    func readsContentsTitlesAroundAnchors(links: String, titles: [String]) async throws {
+        let toc = try await open(Self.book(contents: links)).tableOfContents
+        #expect(toc.map(\.title) == titles)
+    }
+
     @Test func buildsTheTableOfContentsFromTheNCX() async throws {
         let (book, _, one, two) = Self.mobi6Book()
         var fixture = book

@@ -270,22 +270,31 @@ struct MOBI6Content {
         let end = skipped.first { $0.isPageBreak && $0.range.lowerBound > start }?.range.lowerBound ?? text.count
         var entries: [TableOfContentsBuilder.Entry] = []
         let regionTags = tags.filter { $0.range.lowerBound >= start && $0.range.upperBound <= end }
-        // Where each link's text ends: at the next `a` tag after it, which
-        // is its end tag or, when that's missing, the next link. Worked
-        // out in one pass from the end, so a contents page of links that
-        // are never closed isn't read once for every link.
+        // Where each link's text ends: at the next `</a>`, as long as no
+        // other contents link starts first. An anchor inside the text, such
+        // as `<a id="p1"/>` or `<a name="p1"></a>`, isn't a link, so the
+        // text goes on past it. A link inside a link is never valid, and
+        // stopping there means a page of links that are never closed isn't
+        // read to its end once for every link. Worked out in one pass from
+        // the end.
+        let positions = regionTags.map { tag in
+            tag.kind == .start && tag.name == "a" ? Self.filepos(in: Markup.attributes(of: tag, in: text)) : nil
+        }
         var textEnds = [Int?](repeating: nil, count: regionTags.count)
-        var nextAnchorTag: Int?
+        var nextEndTag: Int?
+        var nextLink: Int?
         for index in regionTags.indices.reversed() {
-            textEnds[index] = nextAnchorTag
-            if regionTags[index].name == "a", regionTags[index].kind != .other {
-                nextAnchorTag = regionTags[index].range.lowerBound
+            if let nextEndTag {
+                textEnds[index] = min(nextEndTag, nextLink ?? nextEndTag)
+            }
+            if regionTags[index].name == "a", regionTags[index].kind == .end {
+                nextEndTag = regionTags[index].range.lowerBound
+            } else if positions[index] != nil {
+                nextLink = regionTags[index].range.lowerBound
             }
         }
         for (index, tag) in regionTags.enumerated() where tag.kind == .start && tag.name == "a" {
-            guard let filepos = Self.filepos(in: Markup.attributes(of: tag, in: text)),
-                  let href = hrefs[filepos]
-            else { continue }
+            guard let filepos = positions[index], let href = hrefs[filepos] else { continue }
             let close = textEnds[index] ?? tag.range.upperBound
             let title = Self.plainText(Array(text[tag.range.upperBound..<close]), encoding: encoding)
             guard !title.isEmpty else { continue }
