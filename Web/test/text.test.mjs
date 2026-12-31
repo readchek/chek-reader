@@ -149,24 +149,26 @@ test("deeply nested Markdown links stay bounded", () => {
 
 /**
  * How many times longer `body` takes with four times `size` than with
- * `size`: the fastest of three runs of each. Work in step with its size takes
- * four times as long, and work done once for each part of it sixteen. The
- * tests compare the two times instead of allowing a number of seconds, which
- * a busy machine fails.
+ * `size`: the fastest of three runs of each, by the processor time this
+ * process used. Work in step with its size takes four times as long, and work
+ * done once for each part of it sixteen. The tests compare the two instead of
+ * allowing a number of seconds, and count processor time instead of time on
+ * the clock, so a busy machine doesn't fail them.
  */
 function growth(size, body) {
     const fastest = (count) => {
         let least = Infinity;
         for (let run = 0; run < 3; run += 1) {
-            const start = performance.now();
+            const start = process.cpuUsage();
             body(count);
-            least = Math.min(least, performance.now() - start);
+            const used = process.cpuUsage(start);
+            least = Math.min(least, (used.user + used.system) / 1000);
         }
         return least;
     };
     const small = fastest(size);
     const large = fastest(size * 4);
-    return { ratio: large / Math.max(small, 1e-6), small, large, linear: large / Math.max(small, 1e-6) < 10 || large < 20 };
+    return { small, large, linear: large / Math.max(small, 1e-6) < 10 || large < 20 };
 }
 
 // Openers that nothing closes used to be searched for to the end of the text
