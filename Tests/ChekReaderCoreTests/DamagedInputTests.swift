@@ -111,6 +111,12 @@ import Testing
         let seeds = [
             DamagedInput.Seed("utf8", fileName: "package.opf", Data(Self.xml.utf8)),
             DamagedInput.Seed("utf16", fileName: "package.opf", utf16),
+            // Encodings the reader converts itself, and one only the
+            // parser knows, with text that looks like markup.
+            DamagedInput.Seed("windows-1251", fileName: "package.opf", Self.legacy(encoding: "windows-1251", [0xCA, 0xED, 0xE8, 0xE3, 0xE0])),
+            DamagedInput.Seed("shift_jis", fileName: "package.opf", Self.legacy(encoding: "shift_jis", [0x93, 0xFA, 0x96, 0x7B, 0x8C, 0xEA])),
+            DamagedInput.Seed("x-sjis", fileName: "package.opf", Self.legacy(encoding: "x-sjis", [0x93, 0xFA, 0x96, 0x7B, 0x8C, 0xEA])),
+            DamagedInput.Seed("markup-as-text", fileName: "package.opf", Self.legacy(encoding: "UTF-8", [0xC3, 0xA9])),
         ]
         await DamagedInput.run("xml", seeds: seeds) { item in
             let limits = DamagedInput.limits(for: item)
@@ -119,6 +125,18 @@ import Testing
             _ = root.text
             _ = root.descendants(named: "item").map { $0.attribute("href") }
         }
+    }
+
+    /// A document that declares `encoding` and has `bytes` as a name's
+    /// attribute, as text, in a comment and in a CDATA section, among
+    /// processing instructions with and without data.
+    private static func legacy(encoding: String, _ bytes: [UInt8]) -> Data {
+        var data = Data("<?xml version=\"1.0\" encoding=\"\(encoding)\"?>\n<?break?><package a=\"".utf8)
+        for part in ["\"><!-- ", " <?x?> --><?a b?><title>", "</title><![CDATA[<?php?> ", " ]]>?><?break?><item id='", "'/></package>"] {
+            data.append(contentsOf: bytes)
+            data.append(contentsOf: Array(part.utf8))
+        }
+        return data
     }
 
     private static func depth(of node: MarkupNode) -> Int {
