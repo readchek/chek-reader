@@ -101,7 +101,7 @@ export declare class BookView {
     private readonly positionCount;
     private destroyed;
     private lastLocation;
-    /** Calls to `goTo` that haven't landed yet. */
+    /** Calls to `goTo` waiting for the turns and jumps before them. */
     private arriving;
     /** The end the reader has turned onto, shown over the page it came from. */
     private edge;
@@ -116,8 +116,8 @@ export declare class BookView {
     /**
      * Goes to a place saved earlier, by its text when it has some, else its
      * progression. It's a place already kept, so where it lands isn't
-     * reported as `turned`. Nor is a turn or jump still loading when this
-     * is called, since the place replaces it.
+     * reported as `turned`. A turn or jump still loading when this
+     * is called isn't reported at all, since the place replaces it.
      */
     goTo(locator: Locator): Promise<void>;
     /** Goes to an href in the book, such as a table of contents entry's. */
