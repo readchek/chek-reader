@@ -13,6 +13,9 @@ const keepBehind = 4;
 const keepAhead = 8;
 const preloadAhead = 3;
 const scrollKeep = 24;
+const reducesMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** What a screen reader calls a page, as the Swift package's pages are called. */
+const pageName = (index) => `Page ${index + 1}`;
 let styled = false;
 // Added as a constructed style sheet, which a content security policy
 // without 'unsafe-inline' still allows, where a <style> element isn't.
@@ -342,6 +345,7 @@ export class ComicView {
     status(text) {
         const status = document.createElement("p");
         status.className = "chek-comic-status";
+        status.setAttribute("role", "status");
         status.textContent = text;
         this.element.append(status);
     }
@@ -355,9 +359,9 @@ export class ComicView {
         const stage = document.createElement("div");
         stage.className = "chek-comic-stage";
         stage.dataset.pages = String(pages.length);
-        const images = pages.map(() => {
+        const images = pages.map((page) => {
             const image = document.createElement("img");
-            image.alt = "";
+            image.alt = pageName(page);
             image.draggable = false;
             stage.append(image);
             return image;
@@ -374,6 +378,7 @@ export class ComicView {
             stage.replaceChildren();
             const status = document.createElement("p");
             status.className = "chek-comic-status";
+            status.setAttribute("role", "alert");
             status.textContent = "This page couldn't be loaded. Turn back and forth to try again.";
             stage.append(status);
         });
@@ -419,7 +424,7 @@ export class ComicView {
         this.report();
     }
     slideIn(stage, motion) {
-        if (matchMedia("(prefers-reduced-motion: reduce)").matches)
+        if (reducesMotion())
             return;
         // Pages come in from the side the reader turns toward.
         const sign = (this.options.direction === "rtl" ? -1 : 1) * motion;
@@ -466,7 +471,7 @@ export class ComicView {
                     if (generation !== this.generation || slot.querySelector("img"))
                         return;
                     const image = document.createElement("img");
-                    image.alt = "";
+                    image.alt = pageName(index);
                     image.draggable = false;
                     image.src = page.url;
                     slot.style.aspectRatio = `${page.width} / ${page.height}`;
@@ -522,7 +527,7 @@ export class ComicView {
                 this.events.end?.();
             return false;
         }
-        this.element.scrollBy({ top: direction * this.element.clientHeight * 0.85, behavior: "smooth" });
+        this.element.scrollBy({ top: direction * this.element.clientHeight * 0.85, behavior: reducesMotion() ? "auto" : "smooth" });
         return true;
     }
     // MARK: - Reporting
