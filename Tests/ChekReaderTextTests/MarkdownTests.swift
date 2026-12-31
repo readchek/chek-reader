@@ -97,6 +97,46 @@ import Testing
         #expect(rendered.components(separatedBy: "<blockquote>").count - 1 == MarkdownBlockParser.maxDepth)
     }
 
+    /// Each link's text is rendered inside the link around it. Five
+    /// thousand of them, one inside the other, used to run out of stack.
+    @Test func deeplyNestedLinksStayBounded() {
+        func nested(_ count: Int) -> String {
+            String(repeating: "[", count: count) + "a" + String(repeating: "](b)", count: count)
+        }
+        let rendered = html(nested(18))
+        let expected = "<p>" + String(repeating: "<a href=\"b\">", count: 16) + "[[a](b)](b)"
+            + String(repeating: "</a>", count: 16) + "</p>"
+        #expect(rendered == expected)
+        #expect(html(nested(5000)).components(separatedBy: "<a ").count - 1 == 16)
+    }
+
+    /// Openers that nothing closes used to be searched for to the end of
+    /// the text once each: the slowest of these took 38 seconds at half
+    /// this length in a debug build, and four times that at this one. The
+    /// lengths are the web package's too, so the two keep the same text.
+    @Test(.timeLimit(.minutes(2)), arguments: [
+        ("[", 16_007), ("![", 32_007), ("[a](", 64_007), ("[^", 32_007), ("<", 64_007), ("***a ", 80_007),
+        ("*a **b ", 112_007), ("`a ``b ", 218_667), ("_a ~~b ", 112_007),
+    ])
+    func readsUnclosedInlineSyntaxOnce(pattern: String, length: Int) {
+        let text = String(repeating: pattern, count: 16_000)
+        let start = Date()
+        let rendered = html(text)
+        let elapsed = Date().timeIntervalSince(start)
+        #expect(elapsed < 10, "\(pattern) took \(elapsed) seconds")
+        #expect(rendered.utf8.count == length, "\(pattern)")
+    }
+
+    /// Every chapter used to look through every heading for its title.
+    @Test(.timeLimit(.minutes(2))) func readsManyHeadingsOnce() async throws {
+        let start = Date()
+        let publication = try await open(String(repeating: "## a\n\n", count: 30_000) + "# b\n")
+        let elapsed = Date().timeIntervalSince(start)
+        #expect(elapsed < 20, "took \(elapsed) seconds")
+        #expect(publication.readingOrder.count == 30_001)
+        #expect(publication.metadata.title == "b")
+    }
+
     @Test func slugsAreUnique() {
         var slugs = Slugs()
         #expect(slugs.make(from: "Hello, World!") == "hello-world")

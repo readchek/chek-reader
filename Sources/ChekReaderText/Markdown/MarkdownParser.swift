@@ -53,12 +53,16 @@ struct MarkdownParser {
         }
 
         if metadata.title == nil {
-            metadata.title = headings.first { $0.level == levels.min() }.map { Self.plain($0.text) }
+            let lowest = levels.min()
+            metadata.title = headings.first { $0.level == lowest }.map { Self.plain($0.text) }
                 ?? TextDecoding.title(fromFileName: fileName)
         }
 
         let hrefs = chapters.indices.map { String(format: "text/chapter-%04d.xhtml", $0 + 1) }
         let chapterOfID = Dictionary(headings.map { ($0.id, $0.chapter) }, uniquingKeysWith: { first, _ in first })
+        // Looked up once here, since looking through every heading for each chapter takes
+        // minutes when a file is thousands of headings.
+        let firstHeading = Dictionary(headings.map { ($0.chapter, $0.text) }, uniquingKeysWith: { first, _ in first })
         var resources: [String: Data] = [TextStyles.path: Data(TextStyles.css.utf8)]
         var readingOrder: [Link] = []
         for (index, chapter) in chapters.enumerated() {
@@ -68,7 +72,7 @@ struct MarkdownParser {
                 guard let target = chapterOfID[id] else { return nil }
                 return target == index ? destination : "\(hrefs[target].dropFirst(5))#\(id)"
             }
-            let title = headings.first { $0.chapter == index }.map { Self.plain($0.text) } ?? metadata.title
+            let title = firstHeading[index].map { Self.plain($0) } ?? metadata.title
             let html = MarkdownRenderer(inline: inline).render(chapter)
             resources[hrefs[index]] = XHTML.document(
                 title: title,

@@ -8,14 +8,39 @@ struct MarkdownInline {
     /// that has it. Returns `nil` to drop the link and keep its text.
     var resolveLink: (String) -> String? = { $0 }
 
-    /// Emphasis nested deeper than this is left as text.
+    /// Emphasis and links nested deeper than this are left as text.
     private static let maxDepth = 16
 
-    func render(_ text: String) -> String {
-        render(Array(text), depth: 0)
+    /// How many characters the searches for the end of a code span, link or
+    /// emphasis may read, for each character of the text. Ordinary text
+    /// uses a few. Text made of thousands of openers that nothing closes
+    /// would otherwise be read to its end once for each of them.
+    private static let stepsPerCharacter = 256
+
+    /// What's left of the characters the searches in one text may read.
+    /// Once it's used up, whatever is still unread is left as text.
+    private final class Budget {
+        private var left: Int
+
+        init(characters: Int) {
+            left = characters.multipliedReportingOverflow(by: MarkdownInline.stepsPerCharacter).partialValue
+            if left < characters { left = .max }
+        }
+
+        /// Takes one step, or returns `false` when none are left.
+        func step() -> Bool {
+            guard left > 0 else { return false }
+            left -= 1
+            return true
+        }
     }
 
-    private func render(_ text: [Character], depth: Int) -> String {
+    func render(_ text: String) -> String {
+        let characters = Array(text)
+        return render(characters, depth: 0, budget: Budget(characters: characters.count))
+    }
+
+    private func render(_ text: [Character], depth: Int, budget: Budget) -> String {
         var html = ""
         var index = 0
         while index < text.count {
@@ -35,7 +60,7 @@ struct MarkdownInline {
 
             case "`":
                 let run = runLength(text, at: index)
-                if let close = findRun(of: "`", length: run, in: text, from: index + run) {
+                if let close = findRun(of: "`", length: run, in: text, from: index + run, budget: budget) {
                     var code = String(text[(index + run)..<close]).replacingOccurrences(of: "\n", with: " ")
                     if code.count > 2, code.hasPrefix(" "), code.hasSuffix(" ") {
                         code = String(code.dropFirst().dropLast())
@@ -48,7 +73,7 @@ struct MarkdownInline {
                 }
 
             case "!" where index + 1 < text.count && text[index + 1] == "[":
-                if let link = link(in: text, at: index + 1) {
+                if let link = link(in: text, at: index + 1, budget: budget) {
                     // A Markdown file is read on its own, so images it
                     // points at can't be loaded. Its description stands in.
                     let alt = String(text[link.label])
@@ -62,8 +87,10 @@ struct MarkdownInline {
                 }
 
             case "[":
-                if let link = link(in: text, at: index) {
-                    let label = render(Array(text[link.label]), depth: depth + 1)
+                // A link inside a link inside a link, past `maxDepth`, is
+                // left as text, since each one is rendered inside the last.
+                if depth < Self.maxDepth, let link = link(in: text, at: index, budget: budget) {
+                    let label = render(Array(text[link.label]), depth: depth + 1, budget: budget)
                     if let href = resolveLink(link.destination) {
                         let title = link.title.map { " title=\"\(XHTML.escape($0))\"" } ?? ""
                         html += "<a href=\"\(XHTML.escape(href))\"\(title)>\(label)</a>"
@@ -77,7 +104,13 @@ struct MarkdownInline {
                 }
 
             case "<":
-                if let close = text[index...].firstIndex(of: ">"),
+                // An autolink has no whitespace or `<` in it, so the search
+                // for its `>` stops at the first of those.
+                var close = index + 1
+                while close < text.count, text[close] != ">", text[close] != "<", !text[close].isWhitespace {
+                    close += 1
+                }
+                if close < text.count, text[close] == ">",
                    let url = autolink(String(text[(index + 1)..<close])) {
                     let shown = XHTML.escape(String(text[(index + 1)..<close]))
                     if let href = resolveLink(url) {
@@ -93,9 +126,9 @@ struct MarkdownInline {
 
             case "*", "_", "~":
                 let run = runLength(text, at: index)
-                if let match = emphasis(text, at: index, run: run, depth: depth) {
+                if let match = emphasis(text, at: index, run: run, depth: depth, budget: budget) {
                     let (tag, length, close) = match
-                    let inner = render(Array(text[(index + length)..<close]), depth: depth + 1)
+                    let inner = render(Array(text[(index + length)..<close]), depth: depth + 1, budget: budget)
                     html += "<\(tag)>\(inner)</\(tag)>"
                     index = close + length
                 } else {
@@ -138,7 +171,7 @@ struct MarkdownInline {
 
     /// The tag, delimiter length and closing index for emphasis opening at
     /// `index`, or `nil` when it doesn't open any.
-    private func emphasis(_ text: [Character], at index: Int, run: Int, depth: Int) -> (String, Int, Int)? {
+    private func emphasis(_ text: [Character], at index: Int, run: Int, depth: Int, budget: Budget) -> (String, Int, Int)? {
         guard depth < Self.maxDepth else { return nil }
         let character = text[index]
         let after = index + run < text.count ? text[index + run] : " "
@@ -152,7 +185,7 @@ struct MarkdownInline {
         default: run >= 2 ? [("strong", 2), ("em", 1)] : [("em", 1)]
         }
         for (tag, length) in candidates {
-            if let close = closing(character, length: length, in: text, from: index + length) {
+            if let close = closing(character, length: length, in: text, from: index + length, budget: budget) {
                 return (tag, length, close)
             }
         }
@@ -161,13 +194,14 @@ struct MarkdownInline {
 
     /// The next run of exactly `length` delimiters that can close emphasis:
     /// it follows something other than whitespace.
-    private func closing(_ character: Character, length: Int, in text: [Character], from start: Int) -> Int? {
+    private func closing(_ character: Character, length: Int, in text: [Character], from start: Int, budget: Budget) -> Int? {
         var index = start
         while index < text.count {
+            guard budget.step() else { return nil }
             if text[index] == "`" {
                 // Delimiters inside code spans don't count.
                 let run = runLength(text, at: index)
-                index = (findRun(of: "`", length: run, in: text, from: index + run) ?? index) + run
+                index = (findRun(of: "`", length: run, in: text, from: index + run, budget: budget) ?? index) + run
                 continue
             }
             guard text[index] == character else {
@@ -186,9 +220,10 @@ struct MarkdownInline {
         return nil
     }
 
-    private func findRun(of character: Character, length: Int, in text: [Character], from start: Int) -> Int? {
+    private func findRun(of character: Character, length: Int, in text: [Character], from start: Int, budget: Budget) -> Int? {
         var index = start
         while index < text.count {
+            guard budget.step() else { return nil }
             if text[index] == character {
                 let run = runLength(text, at: index)
                 if run == length {
@@ -213,11 +248,12 @@ struct MarkdownInline {
     }
 
     /// An inline link, `[label](destination "title")`, starting at the `[`.
-    private func link(in text: [Character], at start: Int) -> ParsedLink? {
+    private func link(in text: [Character], at start: Int, budget: Budget) -> ParsedLink? {
         var depth = 0
         var index = start
         var labelEnd: Int?
         while index < text.count {
+            guard budget.step() else { return nil }
             switch text[index] {
             case "\\": index += 1
             case "[": depth += 1
@@ -230,7 +266,7 @@ struct MarkdownInline {
             index += 1
         }
         guard let labelEnd, labelEnd + 1 < text.count, text[labelEnd + 1] == "(" else { return nil }
-        guard let close = matchingParenthesis(in: text, from: labelEnd + 1) else { return nil }
+        guard let close = matchingParenthesis(in: text, from: labelEnd + 1, budget: budget) else { return nil }
         var inside = String(text[(labelEnd + 2)..<close]).trimmingCharacters(in: .whitespacesAndNewlines)
         var title: String?
         if let quote = inside.last, quote == "\"" || quote == "'",
@@ -245,10 +281,11 @@ struct MarkdownInline {
         return ParsedLink(label: (start + 1)..<labelEnd, destination: inside, title: title, end: close + 1)
     }
 
-    private func matchingParenthesis(in text: [Character], from open: Int) -> Int? {
+    private func matchingParenthesis(in text: [Character], from open: Int, budget: Budget) -> Int? {
         var depth = 0
         var index = open
         while index < text.count {
+            guard budget.step() else { return nil }
             switch text[index] {
             case "\\": index += 1
             case "(": depth += 1

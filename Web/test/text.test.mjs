@@ -141,6 +141,35 @@ test("deep Markdown nesting stays bounded", () => {
     assert.equal(markdownHtml("> ".repeat(200) + "deep").split("<blockquote>").length - 1, 32);
 });
 
+test("deeply nested Markdown links stay bounded", () => {
+    const nested = (count) => "[".repeat(count) + "a" + "](b)".repeat(count);
+    assert.equal(markdownHtml(nested(18)), `<p>${'<a href="b">'.repeat(16)}[[a](b)](b)${"</a>".repeat(16)}</p>`);
+    assert.equal(markdownHtml(nested(5000)).split("<a ").length - 1, 16);
+});
+
+// Openers that nothing closes used to be searched for to the end of the text
+// once each. The lengths are the Swift package's too, so the two keep the same text.
+test("unclosed Markdown inline syntax is read once", { timeout: 60_000 }, () => {
+    const lengths = [
+        ["[", 16_007], ["![", 32_007], ["[a](", 64_007], ["[^", 32_007], ["<", 64_007], ["***a ", 80_007],
+        ["*a **b ", 112_007], ["`a ``b ", 218_667], ["_a ~~b ", 112_007],
+    ];
+    for (const [pattern, length] of lengths) {
+        const start = Date.now();
+        const html = markdownHtml(pattern.repeat(16_000));
+        assert.ok(Date.now() - start < 10_000, `${pattern} took ${Date.now() - start} ms`);
+        assert.equal(new TextEncoder().encode(html).length, length, pattern);
+    }
+});
+
+test("many Markdown headings are read once", { timeout: 60_000 }, async () => {
+    const start = Date.now();
+    const book = await TextBook.markdown(blob("## a\n\n".repeat(30_000) + "# b\n"), "notes.md");
+    assert.ok(Date.now() - start < 20_000, `took ${Date.now() - start} ms`);
+    assert.equal(book.readingOrder.length, 30_001);
+    assert.equal(book.metadata.title, "b");
+});
+
 test("heading ids are unique", () => {
     const slugs = makeSlugs();
     assert.equal(slugs.make("Hello, World!"), "hello-world");

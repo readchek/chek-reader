@@ -73,6 +73,14 @@ export function renderMarkdown(
             chapterOfId.set(heading.id, heading.chapter);
         }
     }
+    // Looked up once here, since looking through every heading for each chapter takes
+    // minutes when a file is thousands of headings.
+    const firstHeading = new Map<number, string>();
+    for (const heading of headings) {
+        if (!firstHeading.has(heading.chapter)) {
+            firstHeading.set(heading.chapter, heading.text);
+        }
+    }
     const documents = chapters.map((chapter, index) => {
         const inline = new Inline((destination) => {
             if (!destination.startsWith("#")) {
@@ -85,8 +93,8 @@ export function renderMarkdown(
             }
             return target === index ? destination : `${hrefs[target]!.slice(5)}#${id}`;
         });
-        const heading = headings.find((h) => h.chapter === index);
-        const title = heading ? plain(heading.text) : metadata.title || undefined;
+        const heading = firstHeading.get(index);
+        const title = heading !== undefined ? plain(heading) : metadata.title || undefined;
         const html = renderBlocks(chapter, inline);
         return { href: hrefs[index]!, xhtml: xhtmlDocument(title, metadata.language ?? undefined, html) };
     });
@@ -707,8 +715,34 @@ const entities: Record<string, string> = {
     raquo: "»", deg: "°", times: "×", middot: "·", bull: "•", sect: "§", para: "¶",
 };
 
-/** Emphasis nested deeper than this is left as text. */
+/** Emphasis and links nested deeper than this are left as text. */
 const maxInlineDepth = 16;
+
+/**
+ * How many characters the searches for the end of a code span, link or
+ * emphasis may read, for each character of the text. Ordinary text uses a
+ * few. Text made of thousands of openers that nothing closes would otherwise
+ * be read to its end once for each of them.
+ */
+const stepsPerCharacter = 256;
+
+/** What's left of the characters the searches in one text may read. Once it's used up, whatever is still unread is left as text. */
+class Budget {
+    private left: number;
+
+    constructor(characters: number) {
+        this.left = characters * stepsPerCharacter;
+    }
+
+    /** Takes one step, or returns false when none are left. */
+    step(): boolean {
+        if (this.left <= 0) {
+            return false;
+        }
+        this.left -= 1;
+        return true;
+    }
+}
 
 /** Renders Markdown's inline syntax as XHTML: emphasis, code, links, images, line breaks and escapes. */
 class Inline {
@@ -716,10 +750,11 @@ class Inline {
     constructor(private readonly resolveLink: (destination: string) => string | null) {}
 
     render(text: string): string {
-        return this.renderCharacters([...text], 0);
+        const characters = [...text];
+        return this.renderCharacters(characters, 0, new Budget(characters.length));
     }
 
-    private renderCharacters(text: string[], depth: number): string {
+    private renderCharacters(text: string[], depth: number, budget: Budget): string {
         let html = "";
         let index = 0;
         while (index < text.length) {
@@ -738,7 +773,7 @@ class Inline {
                 }
             } else if (character === "`") {
                 const run = runLength(text, index);
-                const close = findRun("`", run, text, index + run);
+                const close = findRun("`", run, text, index + run, budget);
                 if (close !== undefined) {
                     let code = text.slice(index + run, close).join("").replace(/\n/g, " ");
                     if ([...code].length > 2 && code.startsWith(" ") && code.endsWith(" ")) {
@@ -751,7 +786,7 @@ class Inline {
                     index += run;
                 }
             } else if (character === "!" && next === "[") {
-                const link = parseLink(text, index + 1);
+                const link = parseLink(text, index + 1, budget);
                 if (link) {
                     // A Markdown file is read on its own, so images it points
                     // at can't be loaded. Its description stands in.
@@ -765,9 +800,11 @@ class Inline {
                     index += 1;
                 }
             } else if (character === "[") {
-                const link = parseLink(text, index);
+                // A link inside a link inside a link, past `maxInlineDepth`, is
+                // left as text, since each one is rendered inside the last.
+                const link = depth < maxInlineDepth ? parseLink(text, index, budget) : undefined;
                 if (link) {
-                    const label = this.renderCharacters(text.slice(link.labelStart, link.labelEnd), depth + 1);
+                    const label = this.renderCharacters(text.slice(link.labelStart, link.labelEnd), depth + 1, budget);
                     const href = this.resolveLink(link.destination);
                     if (href !== null) {
                         const title = link.title === undefined ? "" : ` title="${escapeXhtml(link.title)}"`;
@@ -781,9 +818,15 @@ class Inline {
                     index += 1;
                 }
             } else if (character === "<") {
-                const close = text.indexOf(">", index);
-                const contents = close < 0 ? "" : text.slice(index + 1, close).join("");
-                const url = close < 0 ? undefined : autolink(contents);
+                // An autolink has no whitespace or `<` in it, so the search
+                // for its `>` stops at the first of those.
+                let close = index + 1;
+                while (close < text.length && !/[\s<>]/u.test(text[close]!)) {
+                    close += 1;
+                }
+                const closed = text[close] === ">";
+                const contents = closed ? text.slice(index + 1, close).join("") : "";
+                const url = closed ? autolink(contents) : undefined;
                 if (url !== undefined) {
                     const shown = escapeXhtml(contents);
                     const href = this.resolveLink(url);
@@ -795,10 +838,10 @@ class Inline {
                 }
             } else if (character === "*" || character === "_" || character === "~") {
                 const run = runLength(text, index);
-                const match = emphasis(text, index, run, depth);
+                const match = emphasis(text, index, run, depth, budget);
                 if (match) {
                     const [tag, length, close] = match;
-                    const inner = this.renderCharacters(text.slice(index + length, close), depth + 1);
+                    const inner = this.renderCharacters(text.slice(index + length, close), depth + 1, budget);
                     html += `<${tag}>${inner}</${tag}>`;
                     index = close + length;
                 } else {
@@ -835,7 +878,13 @@ function runLength(text: string[], index: number): number {
 }
 
 /** The tag, delimiter length and closing index for emphasis opening at `index`, or undefined when it doesn't open any. */
-function emphasis(text: string[], index: number, run: number, depth: number): [string, number, number] | undefined {
+function emphasis(
+    text: string[],
+    index: number,
+    run: number,
+    depth: number,
+    budget: Budget,
+): [string, number, number] | undefined {
     if (depth >= maxInlineDepth) {
         return undefined;
     }
@@ -851,7 +900,7 @@ function emphasis(text: string[], index: number, run: number, depth: number): [s
     const candidates: [string, number][] =
         character === "~" ? (run >= 2 ? [["del", 2]] : []) : run >= 2 ? [["strong", 2], ["em", 1]] : [["em", 1]];
     for (const [tag, length] of candidates) {
-        const close = closing(character, length, text, index + length);
+        const close = closing(character, length, text, index + length, budget);
         if (close !== undefined) {
             return [tag, length, close];
         }
@@ -860,13 +909,22 @@ function emphasis(text: string[], index: number, run: number, depth: number): [s
 }
 
 /** The next run of exactly `length` delimiters that can close emphasis: it follows something other than whitespace. */
-function closing(character: string, length: number, text: string[], start: number): number | undefined {
+function closing(
+    character: string,
+    length: number,
+    text: string[],
+    start: number,
+    budget: Budget,
+): number | undefined {
     let index = start;
     while (index < text.length) {
+        if (!budget.step()) {
+            return undefined;
+        }
         if (text[index] === "`") {
             // Delimiters inside code spans don't count.
             const run = runLength(text, index);
-            index = (findRun("`", run, text, index + run) ?? index) + run;
+            index = (findRun("`", run, text, index + run, budget) ?? index) + run;
             continue;
         }
         if (text[index] !== character) {
@@ -885,9 +943,18 @@ function closing(character: string, length: number, text: string[], start: numbe
     return undefined;
 }
 
-function findRun(character: string, length: number, text: string[], start: number): number | undefined {
+function findRun(
+    character: string,
+    length: number,
+    text: string[],
+    start: number,
+    budget: Budget,
+): number | undefined {
     let index = start;
     while (index < text.length) {
+        if (!budget.step()) {
+            return undefined;
+        }
         if (text[index] === character) {
             const run = runLength(text, index);
             if (run === length) {
@@ -905,11 +972,15 @@ function findRun(character: string, length: number, text: string[], start: numbe
 function parseLink(
     text: string[],
     start: number,
+    budget: Budget,
 ): { labelStart: number; labelEnd: number; destination: string; title?: string; end: number } | undefined {
     let depth = 0;
     let index = start;
     let labelEnd: number | undefined;
     while (index < text.length) {
+        if (!budget.step()) {
+            return undefined;
+        }
         const character = text[index];
         if (character === "\\") {
             index += 1;
@@ -927,7 +998,7 @@ function parseLink(
     if (labelEnd === undefined || text[labelEnd + 1] !== "(") {
         return undefined;
     }
-    const close = matchingParenthesis(text, labelEnd + 1);
+    const close = matchingParenthesis(text, labelEnd + 1, budget);
     if (close === undefined) {
         return undefined;
     }
@@ -947,10 +1018,13 @@ function parseLink(
     return { labelStart: start + 1, labelEnd, destination: inside, title, end: close + 1 };
 }
 
-function matchingParenthesis(text: string[], open: number): number | undefined {
+function matchingParenthesis(text: string[], open: number, budget: Budget): number | undefined {
     let depth = 0;
     let index = open;
     while (index < text.length) {
+        if (!budget.step()) {
+            return undefined;
+        }
         const character = text[index];
         if (character === "\\") {
             index += 1;
