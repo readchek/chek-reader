@@ -198,7 +198,10 @@ struct FB2Renderer {
     /// as they are, except scripts, which are dropped.
     private func resolve(_ href: String) -> String? {
         let trimmed = href.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.lowercased().hasPrefix("javascript:") {
+        // Web views ignore spaces, line breaks and other control characters
+        // around and inside a scheme, so they're ignored here too.
+        let visible = String(String.UnicodeScalarView(trimmed.unicodeScalars.filter { $0.value > 0x20 }))
+        if visible.lowercased().hasPrefix("javascript:") {
             return nil
         }
         guard trimmed.hasPrefix("#") else { return trimmed }

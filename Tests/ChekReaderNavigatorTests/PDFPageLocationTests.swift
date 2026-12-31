@@ -31,4 +31,9 @@ import Testing
         #expect(titles.map(\.page) == [0, 4, 5])
         #expect(titles.map(\.title) == ["One", "Two", "Two A"])
     }
+
+    @Test func aChapterNamesThePageItsFirstSectionStartsOn() {
+        let toc = [Link(href: "publication.pdf#page=2", title: "One", children: [Link(href: "publication.pdf#page=2", title: "One A")])]
+        #expect(PDFPageLocation.titles(in: toc).map(\.title) == ["One"])
+    }
 }

@@ -97,7 +97,11 @@ struct HTTPByteSource: Sendable {
         let authorized: URLRequest
         do {
             authorized = try await options.authorize(request)
+        } catch let error as ReaderError {
+            throw error
         } catch is CancellationError {
+            throw .cancelled
+        } catch let error as URLError where error.code == .cancelled {
             throw .cancelled
         } catch {
             throw .network(reason: "Authorizing the request for \(url) failed: \(error.localizedDescription)")
@@ -106,6 +110,8 @@ struct HTTPByteSource: Sendable {
         let response: URLResponse
         do {
             (data, response) = try await options.load(authorized)
+        } catch let error as ReaderError {
+            throw error
         } catch is CancellationError {
             throw .cancelled
         } catch let error as URLError where error.code == .cancelled {

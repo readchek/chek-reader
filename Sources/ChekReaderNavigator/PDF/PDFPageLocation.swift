@@ -27,21 +27,24 @@ enum PDFPageLocation {
         return nil
     }
 
-    /// Every titled table of contents entry with its 0-based page, in page
-    /// order, so the title for a page is the last entry at or before it.
+    /// The first titled table of contents entry on each 0-based page, in
+    /// page order, so the title for a page is the last entry at or before
+    /// it. A chapter that starts on the same page as its first section names
+    /// the page, as it does in search results.
     static func titles(in links: [Link]) -> [(page: Int, title: String)] {
         var found: [(page: Int, title: String)] = []
+        var pages: Set<Int> = []
         func visit(_ links: [Link]) {
             for link in links {
                 if let title = link.title, let hash = link.href.firstIndex(of: "#"),
-                   let page = Self.page(inFragment: link.href[link.href.index(after: hash)...]) {
+                   let page = Self.page(inFragment: link.href[link.href.index(after: hash)...]),
+                   pages.insert(page).inserted {
                     found.append((page - 1, title))
                 }
                 visit(link.children)
             }
         }
         visit(links)
-        // Stable, so entries on the same page keep their outline order.
-        return found.enumerated().sorted { ($0.element.page, $0.offset) < ($1.element.page, $1.offset) }.map(\.element)
+        return found.sorted { $0.page < $1.page }
     }
 }

@@ -65,6 +65,18 @@ import Testing
         }
     }
 
+    @Test func passesOnWhatAuthorizingThrows() async {
+        let server = RangeServer(archive([("a.txt", "hello")]))
+        await #expect(throws: ReaderError.drmProtected(scheme: "Test")) {
+            let options = server.options { _ in throw ReaderError.drmProtected(scheme: "Test") }
+            _ = try await RemoteZIPArchive.open(server.url, options: options, limits: .default)
+        }
+        await #expect(throws: ReaderError.cancelled) {
+            let options = server.options { _ in throw URLError(.cancelled) }
+            _ = try await RemoteZIPArchive.open(server.url, options: options, limits: .default)
+        }
+    }
+
     @Test func enforcesLimitsOnAWholeDownload() async {
         let server = RangeServer(archive([("a.txt", String(repeating: "a", count: 4096))]), supportsRanges: false)
         var limits = ReaderLimits.default

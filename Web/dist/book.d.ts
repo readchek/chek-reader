@@ -143,7 +143,10 @@ export declare class BookView {
     private keyStep;
     private readonly keydown;
     private report;
-    /** The deepest table of contents entry for a resource. */
+    /**
+     * The first table of contents entry for a resource, which names the
+     * chapter rather than a section inside it, or else the one before it.
+     */
     private chapterOf;
     private flatToc;
 }

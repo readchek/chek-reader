@@ -26,7 +26,10 @@ public struct ReaderView: View {
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 
     /// - Parameters:
-    ///   - source: Where the publication comes from.
+    ///   - source: Where the publication comes from. The view opens another
+    ///     book when a file or remote URL changes. With `.data`, `.provider`
+    ///     or `.pages` it can't always tell two books apart, so give the view
+    ///     the book's own identity, as in `.id(book.id)`.
     ///   - initialLocation: Where to open it, such as the location saved
     ///     last time, or `nil` for the start.
     ///   - preferences: The reading settings to start with. The appearance
