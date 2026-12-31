@@ -173,7 +173,7 @@ export class BookView {
     private readonly positionCount: number;
     private destroyed = false;
     private lastLocation: BookLocation | undefined;
-    /** Calls to `goTo` that haven't landed yet. */
+    /** Calls to `goTo` waiting for the turns and jumps before them. */
     private arriving = 0;
     /** The end the reader has turned onto, shown over the page it came from. */
     private edge: Edge | null = null;
@@ -229,16 +229,21 @@ export class BookView {
     /**
      * Goes to a place saved earlier, by its text when it has some, else its
      * progression. It's a place already kept, so where it lands isn't
-     * reported as `turned`. Nor is a turn or jump still loading when this
-     * is called, since the place replaces it.
+     * reported as `turned`. A turn or jump still loading when this
+     * is called isn't reported at all, since the place replaces it.
      */
     goTo(locator: Locator): Promise<void> {
         this.arriving += 1;
         return this.enqueue(async () => {
+            this.arriving -= 1;
             try {
                 await this.open(locator);
-            } finally {
-                this.arriving -= 1;
+            } catch (error) {
+                // Whatever shows instead went unreported.
+                if (this.current) {
+                    await this.report(this.current);
+                }
+                throw error;
             }
         });
     }
@@ -764,7 +769,7 @@ export class BookView {
     private async report(slot: Slot, turned = false): Promise<void> {
         const state = slot.state;
         const item = this.book.readingOrder[slot.resource];
-        if (!state || !item) {
+        if (!state || !item || this.arriving > 0) {
             return;
         }
         const text = await this.call<{ before: string; highlight: string; after: string } | null>(slot, "locate", []).catch(() => null);
@@ -791,7 +796,7 @@ export class BookView {
             resource: slot.resource,
             page: state.page,
             pageCount: state.pageCount,
-            turned: turned && this.arriving === 0,
+            turned,
             position: start + offset + 1,
             positionCount: this.positionCount,
             chapter,
