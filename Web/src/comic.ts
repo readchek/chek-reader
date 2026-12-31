@@ -5,6 +5,7 @@
 // the positions it reports.
 
 import { type Edge, looksLikeStrip, turn } from "./flow.js";
+import { ScrollHold } from "./hold.js";
 import { type Locator, comicLocator, comicPageIndex } from "./locator.js";
 import { nextScreen, previousScreen, screenPages, screenStart } from "./spreads.js";
 
@@ -164,7 +165,11 @@ export class ComicView {
      * Where a scrolled column was opened, held there while pages above
      * load and take their real heights, until the reader moves it.
      */
-    private opened: { slot: HTMLDivElement; block: "start" | "end" } | null = null;
+    private readonly opened = new ScrollHold(() => ({
+        scroll: this.element.scrollTop,
+        page: this.slots[this.openedAt]?.getBoundingClientRect().top ?? 0,
+    }));
+    private openedAt = 0;
 
     constructor(
         private readonly element: HTMLElement,
@@ -233,7 +238,7 @@ export class ComicView {
         if (this.source.count === 0) return;
         const target = Math.min(Math.max(Math.round(index), 0), this.source.count - 1);
         if (this.flow === "scrolled") {
-            this.opened = null;
+            this.opened.release();
             this.slots[target]?.scrollIntoView({ block: "start" });
             this.start = target;
             this.report();
@@ -387,6 +392,7 @@ export class ComicView {
         this.stage = undefined;
         this.strip = undefined;
         this.slots = [];
+        this.opened.release();
         this.edge = null;
         this.resetZoom();
         let flow = this.options.flow;
@@ -430,6 +436,7 @@ export class ComicView {
 
     private relayout(force = false) {
         this.element.dataset.direction = this.options.direction;
+        if (this.flow === "scrolled") this.opened.restore();
         if (this.flow !== "paged") return;
         const spreads = this.wantsSpreads();
         if (!force && spreads === this.spreadsShown) return;
@@ -568,13 +575,15 @@ export class ComicView {
                     this.load(index).then(
                         (page) => {
                             if (generation !== this.generation || slot.querySelector("img")) return;
+                            // Moved since the last scroll event, perhaps.
+                            this.opened.check();
                             const image = document.createElement("img");
                             image.alt = pageName(index);
                             image.draggable = false;
                             image.src = page.url;
                             slot.style.aspectRatio = `${page.width} / ${page.height}`;
                             slot.append(image);
-                            this.opened?.slot.scrollIntoView({ block: this.opened.block });
+                            this.opened.restore();
                         },
                         () => {},
                     );
@@ -585,14 +594,16 @@ export class ComicView {
         for (const slot of this.slots) this.observer.observe(slot);
         // Read back into, a column shows the foot of its last page, as it was left.
         const slot = this.slots[this.start];
-        this.opened = slot ? { slot, block: this.fromEnd ? "end" : "start" } : null;
+        const block = this.fromEnd ? "end" : "start";
         this.fromEnd = false;
-        slot?.scrollIntoView({ block: this.opened?.block });
+        this.openedAt = this.start;
+        if (slot) this.opened.hold(() => slot.scrollIntoView({ block }));
         this.report();
     }
 
     private onScroll() {
         if (this.flow !== "scrolled" || !this.strip) return;
+        this.opened.check();
         // The page under the top third of the window is the one being read.
         const line = this.element.getBoundingClientRect().top + this.element.clientHeight / 3;
         const slots = this.slots;
@@ -626,6 +637,7 @@ export class ComicView {
             else if (direction > 0) this.events.end?.();
             return false;
         }
+        this.opened.release();
         this.element.scrollBy({ top: direction * this.element.clientHeight * 0.85, behavior: reducesMotion() ? "auto" : "smooth" });
         return true;
     }
@@ -898,7 +910,7 @@ export class ComicView {
 
         element.addEventListener("scroll", () => this.onScroll(), { signal, passive: true });
         for (const moved of ["wheel", "touchstart", "pointerdown", "keydown"]) {
-            element.addEventListener(moved, () => (this.opened = null), { signal, passive: true, capture: true });
+            element.addEventListener(moved, () => this.opened.release(), { signal, passive: true, capture: true });
         }
 
         // A finger pulling a scrolled comic on past its end, or back past

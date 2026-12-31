@@ -100,7 +100,8 @@ export declare class ComicView {
      * Where a scrolled column was opened, held there while pages above
      * load and take their real heights, until the reader moves it.
      */
-    private opened;
+    private readonly opened;
+    private openedAt;
     constructor(element: HTMLElement, source: PageSource, events?: Partial<ComicEvents>, options?: Partial<ComicOptions>, start?: Locator | number | "end" | null, ends?: ComicEnds);
     /** The first page on screen, from 0. */
     get page(): number;
