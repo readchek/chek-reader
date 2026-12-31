@@ -179,4 +179,15 @@ import Testing
             #expect(viaSource == byBoth, "\(item.name)")
         }
     }
+
+    // MARK: - Inputs that broke something
+
+    /// An entry that records a size of 512 MiB got that much room set
+    /// aside before a byte of it was decoded, whatever it really held.
+    @Test func setsAsideRoomForTheDataThatIsThere() {
+        #expect(Inflate.initialCapacity(inputCount: 3 << 20, limit: 512 << 20) == 12 << 20)
+        #expect(Inflate.initialCapacity(inputCount: 10, limit: 512 << 20) == 1 << 16)
+        #expect(Inflate.initialCapacity(inputCount: 10, limit: 100) == 100)
+        #expect(Inflate.initialCapacity(inputCount: .max, limit: 100) == 100)
+    }
 }

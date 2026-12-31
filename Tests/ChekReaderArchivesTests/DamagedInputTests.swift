@@ -1,4 +1,4 @@
-import ChekReaderArchives
+@testable import ChekReaderArchives
 import ChekReaderCore
 import ChekReaderTestSupport
 import Foundation
@@ -46,5 +46,19 @@ import Testing
             }
             #expect(problem == nil, "\(item.name)")
         }
+    }
+
+    // MARK: - Inputs that broke something
+
+    /// A header can promise any size for an entry. The whole resource
+    /// limit, 512 MiB by default, was set aside on its word.
+    @Test func setsAsideLittleForAPromisedSize() {
+        let cap = 512 << 20
+        #expect(LibArchiveContainer.initialCapacity(promised: Int64(cap), cap: cap) == 1 << 20)
+        #expect(LibArchiveContainer.initialCapacity(promised: .max, cap: cap) == 1 << 20)
+        #expect(LibArchiveContainer.initialCapacity(promised: 4096, cap: cap) == 4096)
+        #expect(LibArchiveContainer.initialCapacity(promised: 4096, cap: 100) == 100)
+        #expect(LibArchiveContainer.initialCapacity(promised: nil, cap: cap) == 0)
+        #expect(LibArchiveContainer.initialCapacity(promised: -1, cap: cap) == 0)
     }
 }
