@@ -100,7 +100,8 @@ export declare class ComicView {
      * Where a scrolled column was opened, held there while pages above
      * load and take their real heights, until the reader moves it.
      */
-    private opened;
+    private readonly opened;
+    private openedAt;
     constructor(element: HTMLElement, source: PageSource, events?: Partial<ComicEvents>, options?: Partial<ComicOptions>, start?: Locator | number | "end" | null, ends?: ComicEnds);
     /** The first page on screen, from 0. */
     get page(): number;
@@ -148,6 +149,12 @@ export declare class ComicView {
     /** Whether the column is scrolled as far as it goes, down (1) or up (-1). */
     private scrolledToEnd;
     private scrollBy;
+    /**
+     * Whether a page that's still to load is close above. The browser makes
+     * up for one taking its real height, but not in the middle of a smooth
+     * scroll, which would end up further back than it began.
+     */
+    private isLoadingAbove;
     private report;
     private resetZoom;
     private applyZoom;

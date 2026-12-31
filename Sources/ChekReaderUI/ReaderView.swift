@@ -23,6 +23,7 @@ public struct ReaderView: View {
     @State private var controller: ReaderController
     @State private var showsControls = false
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 
     /// - Parameters:
     ///   - source: Where the publication comes from.
@@ -54,7 +55,7 @@ public struct ReaderView: View {
             NavigatorView(controller: controller)
                 .ignoresSafeArea()
             ReaderStateView(state: controller.state)
-            ReaderControls(controller: controller, isVisible: showsControls || voiceOver)
+            ReaderControls(controller: controller, isVisible: showsControls || needsControls)
             ChangeReporter(controller: controller, onLocationChange: onLocationChange, onPreferencesChange: onPreferencesChange)
         }
         // VoiceOver's page-scrolling swipes turn the reader's pages.
@@ -63,6 +64,9 @@ public struct ReaderView: View {
                 switch edge {
                 case .leading, .top: _ = await controller.goBackward()
                 case .trailing, .bottom: _ = await controller.goForward()
+                }
+                if let position = controller.location?.locations.position, let count = controller.positions?.count {
+                    AccessibilityNotification.PageScrolled(String(localized: "\(position) of \(count)", bundle: #bundle)).post()
                 }
             }
         }
@@ -73,6 +77,10 @@ public struct ReaderView: View {
             try? await controller.open(source, at: initialLocation)
         }
     }
+
+    /// Whether the controls stay up. The tap in the middle of the page that
+    /// shows them isn't something VoiceOver or Switch Control can land on.
+    private var needsControls: Bool { voiceOver || switchControl }
 
     private static func identity(of source: PublicationSource) -> String {
         switch source {

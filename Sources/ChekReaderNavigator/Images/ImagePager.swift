@@ -69,7 +69,7 @@ final class ImagePagerController: UIPageViewController, UIPageViewControllerData
         for recognizer in gestureRecognizers where recognizer is UITapGestureRecognizer {
             recognizer.isEnabled = false
         }
-        setViewControllers(pages(for: .page(spreadStart(of: navigator.index ?? 0))), direction: .forward, animated: false)
+        setViewControllers(pages(for: .page(layout.start(of: navigator.index ?? 0))), direction: .forward, animated: false)
         navigator.pager = self
         // With pages for the ends, the turn past one is a turn onto the
         // page past it. Without, a swipe the pager has no page for is
@@ -97,7 +97,7 @@ final class ImagePagerController: UIPageViewController, UIPageViewControllerData
             guard edgePages?.has(edge) != true,
                   let page = viewControllers?.first as? ImagePageController, !page.isZoomed
             else { return false }
-            return edge == .end ? startAfter(index) == nil : startBefore(index) == nil
+            return edge == .end ? layout.startAfter(index) == nil : layout.startBefore(index) == nil
         case .outside(let place):
             return place == .past(edge)
         case nil:
@@ -132,8 +132,7 @@ final class ImagePagerController: UIPageViewController, UIPageViewControllerData
 
     /// Whether two pages show side by side, as an open book does: on a
     /// screen wider than it is tall, where one page would sit narrow
-    /// between wide black margins. The cover stays alone, so the pairs
-    /// after it are the ones the artist drew to face each other.
+    /// between wide black margins.
     private(set) var isSpread = false
 
     override func viewDidLayoutSubviews() {
@@ -147,47 +146,35 @@ final class ImagePagerController: UIPageViewController, UIPageViewControllerData
         }
         #endif
         guard wide != isSpread else { return }
+        // Turning the device regroups the pages, keeping the one you're on,
+        // which can be the second of the two in view.
+        var place = currentIndex
+        if let shown = place, let index = navigator.index, layout.isTogether(shown, index) {
+            place = index
+        }
         isSpread = wide
-        // Turning the device regroups the pages, keeping the one in view.
-        if let currentIndex {
-            setViewControllers(pages(for: .page(spreadStart(of: currentIndex))), direction: .forward, animated: false)
+        if let place {
+            setViewControllers(pages(for: .page(layout.start(of: place))), direction: .forward, animated: false)
         }
     }
 
-    /// The first page of the spread `page` is in.
-    private func spreadStart(of page: Int) -> Int {
-        guard isSpread, page > 0 else { return page }
-        return page.isMultiple(of: 2) ? page - 1 : page
-    }
-
-    /// The page shown beside `start`, if any.
-    private func spreadPartner(of start: Int) -> Int? {
-        guard isSpread, start > 0, start + 1 < navigator.pageCount else { return nil }
-        return start + 1
-    }
-
-    private func startAfter(_ start: Int) -> Int? {
-        let next = isSpread && start > 0 ? start + 2 : start + 1
-        return next < navigator.pageCount ? next : nil
-    }
-
-    private func startBefore(_ start: Int) -> Int? {
-        guard start > 0 else { return nil }
-        return isSpread ? max(start - 2, 0) : start - 1
+    /// Which pages show together.
+    var layout: SpreadLayout {
+        SpreadLayout(pageCount: navigator.pageCount, isSpread: isSpread)
     }
 
     /// The slot a turn goes to from `slot`, if any.
     private func slot(from slot: Slot, forward: Bool) -> Slot? {
         switch slot {
         case .page(let index):
-            if let next = forward ? startAfter(index) : startBefore(index) {
+            if let next = forward ? layout.startAfter(index) : layout.startBefore(index) {
                 return .page(next)
             }
             let edge: ReaderEdge = forward ? .end : .start
             return edgePages?.has(edge) == true ? .outside(.edge(edge)) : nil
         case .outside(let place):
             if place.isInside(afterTurning: forward) {
-                return .page(place.edge == .end ? spreadStart(of: navigator.pageCount - 1) : 0)
+                return .page(place.edge == .end ? layout.start(of: navigator.pageCount - 1) : 0)
             }
             guard let next = place.turned(forward: forward) else { return nil }
             // Past an end's page only when reading goes through it.
@@ -214,7 +201,7 @@ final class ImagePagerController: UIPageViewController, UIPageViewControllerData
     // MARK: - ImagePaging
 
     func display(page: Int, animated: Bool) {
-        show(.page(spreadStart(of: page)), animated: animated)
+        show(.page(layout.start(of: page)), animated: animated)
     }
 
     func turnOutside(forward: Bool) -> Bool {
@@ -252,7 +239,7 @@ final class ImagePagerController: UIPageViewController, UIPageViewControllerData
     private func didSettle(on slot: Slot) {
         switch slot {
         case .page(let index):
-            navigator.didShow(index)
+            navigator.didShow(layout.place(of: index))
             navigator.didShowEdge(nil)
         case .outside(.edge(let edge)):
             navigator.didShowEdge(edge)
@@ -269,7 +256,7 @@ final class ImagePagerController: UIPageViewController, UIPageViewControllerData
     // MARK: - Data source
 
     private func page(at start: Int) -> ImagePageController {
-        ImagePageController(index: start, partner: spreadPartner(of: start), pager: self)
+        ImagePageController(index: start, partner: layout.partner(of: start), pager: self)
     }
 
     private func front(for slot: Slot) -> UIViewController {

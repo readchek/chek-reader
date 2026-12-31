@@ -124,6 +124,15 @@ export async function prepare(book, path) {
             element.textContent = rewriteCss(element.textContent, reference);
         }
     }
+    // Screen readers choose a voice by the page's language. Plenty of books
+    // name theirs only in the package, so pages that don't say take that.
+    const root = document.documentElement;
+    if (!root.hasAttribute("lang")) {
+        const language = root.getAttribute("xml:lang") ?? book.metadata.language;
+        if (language) {
+            root.setAttribute("lang", language);
+        }
+    }
     // Style sheets can pull in more, so wait until nothing new is asked for.
     while (pending.length > 0) {
         await Promise.all(pending.splice(0));
