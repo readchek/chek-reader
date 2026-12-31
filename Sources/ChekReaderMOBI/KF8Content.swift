@@ -37,6 +37,8 @@ struct KF8Content {
     private var anchorIDs: [Int: [Int: String]] = [:]
     /// Ids to add to tags that had none, by file and tag start.
     private var insertedIDs: [Int: [Int: String]] = [:]
+    /// The tags of each file that something links into.
+    private var tagIndexes: [Int: TagIndex] = [:]
 
     static let mediaType = XHTML.mediaType
 
@@ -110,13 +112,19 @@ struct KF8Content {
         }
 
         for (number, part) in builtParts.enumerated() {
-            var bytes = part.bytes
-            // From the end, so earlier offsets stay valid.
-            for (start, id) in (insertedIDs[number] ?? [:]).sorted(by: { $0.key > $1.key }) {
-                guard let tag = Markup.tag(at: start, in: bytes) else { continue }
+            var bytes: [UInt8] = []
+            // Copied across in one pass, with each id put after its tag's
+            // name. Inserting into the file once per id would move the rest
+            // of the file every time.
+            var copied = 0
+            for (start, id) in (insertedIDs[number] ?? [:]).sorted(by: { $0.key < $1.key }) {
+                guard let tag = Markup.tag(at: start, in: part.bytes) else { continue }
                 let nameEnd = start + 1 + tag.name.utf8.count
-                bytes.insert(contentsOf: Array(" id=\"\(id)\"".utf8), at: nameEnd)
+                bytes += part.bytes[copied..<nameEnd]
+                bytes += Array(" id=\"\(id)\"".utf8)
+                copied = nameEnd
             }
+            bytes += part.bytes[copied...]
             bytes = KindleURL.rewrite(bytes, resolve: resolve, unresolved: { _ = unresolved.insert($0) })
             parts.append(Resource(href: "text/" + Self.fileName(number), mediaType: Self.mediaType, data: Data(bytes)))
         }
@@ -148,13 +156,23 @@ struct KF8Content {
     /// into fragment `fragment`, giving the tag there an id if it needs one.
     private mutating func href(fragment: Int, offset: Int) -> String? {
         guard fragment >= 0, fragment < fragments.count, offset >= 0 else { return nil }
-        let position = fragments[fragment].insertPosition + offset
+        // The fragment's position is a number written in the file, and one
+        // no skeleton uses has never been checked against the text.
+        let (position, overflowed) = fragments[fragment].insertPosition.addingReportingOverflow(offset)
+        guard !overflowed else { return nil }
         guard let number = builtParts.firstIndex(where: { $0.start <= position && position < $0.end }) else {
             return nil
         }
         let fileName = Self.fileName(number)
         let bytes = builtParts[number].bytes
-        guard let tag = Self.targetTag(in: bytes, at: position - builtParts[number].start),
+        let tags: TagIndex
+        if let known = tagIndexes[number] {
+            tags = known
+        } else {
+            tags = TagIndex(bytes)
+            tagIndexes[number] = tags
+        }
+        guard let tag = tags.target(at: position - builtParts[number].start),
               !["html", "head", "body"].contains(tag.name)
         else {
             return fileName
@@ -177,22 +195,46 @@ struct KF8Content {
     /// The start tag a link to `offset` should go to: the tag `offset` is
     /// in, or the first start tag after it.
     static func targetTag(in bytes: [UInt8], at offset: Int) -> Markup.Tag? {
-        guard offset >= 0, offset < bytes.count else { return nil }
-        if let open = bytes[...offset].lastIndex(of: Markup.lessThan),
-           let tag = Markup.tag(at: open, in: bytes), tag.range.contains(offset), tag.kind == .start {
-            return tag
-        }
-        var position = offset
-        while let start = Markup.firstIndex(of: Markup.lessThan, in: bytes, from: position) {
-            if let tag = Markup.tag(at: start, in: bytes) {
-                if tag.kind == .start {
-                    return tag
-                }
-                position = tag.range.upperBound
-            } else {
-                position = start + 1
+        TagIndex(bytes).target(at: offset)
+    }
+
+    /// A file's tags, read once, for finding the targets of its links. A
+    /// file can hold thousands of links, and reading the file from each
+    /// one's offset would take the square of its length.
+    struct TagIndex: Sendable {
+        private let count: Int
+        private let tags: [Markup.Tag]
+        /// For each tag, the index of the first start tag at or after it.
+        /// One longer than `tags`, for looking past the last tag.
+        private let nextStart: [Int?]
+
+        init(_ bytes: [UInt8]) {
+            count = bytes.count
+            tags = Markup.tags(in: bytes)
+            var nextStart = [Int?](repeating: nil, count: tags.count + 1)
+            for index in tags.indices.reversed() {
+                nextStart[index] = tags[index].kind == .start ? index : nextStart[index + 1]
             }
+            self.nextStart = nextStart
         }
-        return nil
+
+        func target(at offset: Int) -> Markup.Tag? {
+            guard offset >= 0, offset < count else { return nil }
+            // The first tag that starts after `offset`.
+            var low = 0
+            var high = tags.count
+            while low < high {
+                let middle = (low + high) / 2
+                if tags[middle].range.lowerBound <= offset {
+                    low = middle + 1
+                } else {
+                    high = middle
+                }
+            }
+            if low > 0, tags[low - 1].range.contains(offset), tags[low - 1].kind == .start {
+                return tags[low - 1]
+            }
+            return nextStart[low].map { tags[$0] }
+        }
     }
 }

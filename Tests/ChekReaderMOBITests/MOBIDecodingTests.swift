@@ -233,6 +233,50 @@ private func be32(_ value: UInt32) -> [UInt8] {
         } != nil)
     }
 
+    /// Insert positions are decimal numbers in the file. The smallest an
+    /// Int holds overflowed the subtraction that places a fragment.
+    @Test func rejectsAnInsertPositionBelowEveryFile() {
+        let text = Array("<html></html><html><body></body></html><p>1</p>".utf8)
+        var warnings: [String] = []
+        let skeletons = [KF8Tables.Skeleton(fragmentCount: 0, start: 0, length: 13), KF8Tables.Skeleton(fragmentCount: 1, start: 13, length: 26)]
+        #expect(malformedReason {
+            _ = try KF8Tables.parts(text: text, skeletons: skeletons, fragments: [KF8Tables.Fragment(insertPosition: .min, fileNumber: 1, length: 8)], limit: 1000, warnings: &warnings)
+        }?.contains("outside its file") == true)
+    }
+
+    /// Tables that give the whole text to every file grew a small book to
+    /// the uncompressed limit, 4 GiB by default, before it was refused.
+    @Test func rejectsTablesThatUseTheSameTextForEveryFile() {
+        let text = Array(String(repeating: "<html><body></body></html>", count: 4).utf8)
+        var warnings: [String] = []
+        let skeletons = Array(repeating: KF8Tables.Skeleton(fragmentCount: 0, start: 0, length: text.count), count: 3)
+        #expect(malformedReason {
+            _ = try KF8Tables.parts(text: text, skeletons: skeletons, fragments: [], limit: 1 << 30, warnings: &warnings)
+        }?.contains("same text") == true)
+    }
+
+    /// A link or contents entry can name a fragment no file uses, whose
+    /// position was never checked. Adding the offset to the largest Int
+    /// overflowed.
+    @Test func leavesOutALinkIntoAFragmentAtTheLargestPosition() throws {
+        let text = Array(#"<html><body><a href="kindle:pos:fid:0001:off:0000000001">x</a></body></html>"#.utf8)
+        let content = try KF8Content(
+            text: text,
+            fdst: nil,
+            skeletons: [KF8Tables.Skeleton(fragmentCount: 1, start: 0, length: text.count)],
+            fragments: [
+                KF8Tables.Fragment(insertPosition: 12, fileNumber: 0, length: 0),
+                KF8Tables.Fragment(insertPosition: .max, fileNumber: 0, length: 0),
+            ],
+            ncx: [KF8Content.NCXEntry(fragment: 1, offset: 1, title: "One", depth: 0)],
+            resources: MOBIResources(),
+            limit: 1000
+        )
+        #expect(content.tableOfContents.isEmpty)
+        #expect(content.warnings.contains { $0.message.contains("points outside the text") })
+        #expect(String(decoding: content.parts[0].data, as: UTF8.self).contains("kindle:pos:fid:0001"))
+    }
+
     @Test func splitsFlows() {
         let text = Array("<html/>h1{}".utf8)
         var warnings: [String] = []

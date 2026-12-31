@@ -35,23 +35,55 @@ enum Markup {
     static let lessThan = UInt8(ascii: "<")
     static let greaterThan = UInt8(ascii: ">")
 
+    /// The kinds of construct whose end isn't anywhere in the rest of the
+    /// text, found while scanning it from start to end.
+    ///
+    /// Looking for the end of a comment reads to the end of the text when
+    /// there is none. Text that opens thousands of comments and closes
+    /// none would be read that many times over, so a scan remembers that
+    /// the end is missing and doesn't look again.
+    struct Unterminated: OptionSet, Sendable {
+        let rawValue: UInt8
+
+        static let comment = Unterminated(rawValue: 1)
+        static let characterData = Unterminated(rawValue: 2)
+        static let instruction = Unterminated(rawValue: 4)
+        static let declaration = Unterminated(rawValue: 8)
+    }
+
     /// The tag that starts at `offset`, which must be a `<`. Returns `nil`
     /// when the `<` doesn't start a tag, as in `a < b`, or the tag never ends.
     static func tag(at offset: Int, in bytes: [UInt8]) -> Tag? {
+        var unterminated = Unterminated()
+        return tag(at: offset, in: bytes, unterminated: &unterminated)
+    }
+
+    /// The tag that starts at `offset`, for a scan that moves forward
+    /// through `bytes` and passes the same `unterminated` each time.
+    static func tag(at offset: Int, in bytes: [UInt8], unterminated: inout Unterminated) -> Tag? {
         guard offset >= 0, offset + 1 < bytes.count, bytes[offset] == lessThan else { return nil }
         let next = bytes[offset + 1]
         if next == UInt8(ascii: "!") || next == UInt8(ascii: "?") {
             let terminator: [UInt8]
+            let kind: Unterminated
             if bytes[offset...].starts(with: "<!--".utf8) {
                 terminator = Array("-->".utf8)
+                kind = .comment
             } else if bytes[offset...].starts(with: "<![CDATA[".utf8) {
                 terminator = Array("]]>".utf8)
+                kind = .characterData
             } else if next == UInt8(ascii: "?") {
                 terminator = Array("?>".utf8)
+                kind = .instruction
             } else {
                 terminator = [greaterThan]
+                kind = .declaration
             }
-            guard let end = find(terminator, in: bytes, from: offset + 2) else { return nil }
+            guard !unterminated.contains(kind) else { return nil }
+            guard let end = find(terminator, in: bytes, from: offset + 2) else {
+                unterminated.insert(kind)
+                return nil
+            }
             return Tag(range: offset..<end + terminator.count, kind: .other, name: "", isSelfClosing: false)
         }
         let isEnd = next == UInt8(ascii: "/")
@@ -86,8 +118,9 @@ enum Markup {
     static func tags(in bytes: [UInt8]) -> [Tag] {
         var tags: [Tag] = []
         var position = 0
+        var unterminated = Unterminated()
         while let start = firstIndex(of: lessThan, in: bytes, from: position) {
-            if let tag = tag(at: start, in: bytes) {
+            if let tag = tag(at: start, in: bytes, unterminated: &unterminated) {
                 tags.append(tag)
                 position = tag.range.upperBound
             } else {
