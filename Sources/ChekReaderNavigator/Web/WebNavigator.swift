@@ -92,6 +92,9 @@ final class WebNavigator: ReaderNavigator {
     @ObservationIgnored private(set) var pageColor: UIColor?
     #endif
     private(set) var pageTransition: ReaderPreferences.PageTransition
+    /// Whether a turn has been asked of the page on screen and not yet
+    /// reported. New preferences can overtake it, and then report its page.
+    @ObservationIgnored private var isTurning = false
 
     private static let world = WKContentWorld.world(name: ReaderScript.contentWorld)
 
@@ -193,9 +196,11 @@ final class WebNavigator: ReaderNavigator {
         case .page(let page):
             generation += 1
             let current = generation
-            guard let turned = await call("chekReader.goToPage(page, generation)", ["page": page], in: slot),
-                  current == generation
-            else { return false }
+            isTurning = true
+            let turned = await call("chekReader.goToPage(page, generation)", ["page": page], in: slot)
+            guard current == generation else { return false }
+            isTurning = false
+            guard let turned else { return false }
             show(slot, state: turned)
             return true
         case .resource(let index, let atEnd):
@@ -239,7 +244,8 @@ final class WebNavigator: ReaderNavigator {
             // Pages pictured since the change began still had the old look.
             forgetSnapshots()
             if slot.resource == resourceIndex {
-                report(slot)
+                report(slot, isTurn: isTurning)
+                isTurning = false
             }
         }
     }
@@ -301,9 +307,11 @@ final class WebNavigator: ReaderNavigator {
         let script = position.page == BookPosition.lastPage
             ? "chekReader.goToLastPage(generation)"
             : "chekReader.goToPage(page, generation)"
-        guard let state = await call(script, ["page": position.page], in: slot),
-              current == generation, slot.resource == position.resource
-        else { return }
+        isTurning = slot.resource == resourceIndex
+        let state = await call(script, ["page": position.page], in: slot)
+        guard current == generation else { return }
+        isTurning = false
+        guard let state, slot.resource == position.resource else { return }
         show(slot, state: state)
     }
 
@@ -408,6 +416,7 @@ final class WebNavigator: ReaderNavigator {
     /// Puts `slot` on screen, reports where the reader is, and starts
     /// loading the resources next to it.
     private func show(_ slot: Slot, state: ScriptPageState, isTurn: Bool = true) {
+        isTurning = false
         slot.state = state
         resourceIndex = slot.resource
         report(slot, isTurn: isTurn)

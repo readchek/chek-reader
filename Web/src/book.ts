@@ -173,6 +173,8 @@ export class BookView {
     private readonly positionCount: number;
     private destroyed = false;
     private lastLocation: BookLocation | undefined;
+    /** Calls to `goTo` that haven't landed yet. */
+    private arriving = 0;
     /** The end the reader has turned onto, shown over the page it came from. */
     private edge: Edge | null = null;
     private readonly ends: { before?: HTMLDivElement; after?: HTMLDivElement } = {};
@@ -227,10 +229,18 @@ export class BookView {
     /**
      * Goes to a place saved earlier, by its text when it has some, else its
      * progression. It's a place already kept, so where it lands isn't
-     * reported as `turned`.
+     * reported as `turned`. Nor is a turn or jump still loading when this
+     * is called, since the place replaces it.
      */
     goTo(locator: Locator): Promise<void> {
-        return this.enqueue(() => this.open(locator));
+        this.arriving += 1;
+        return this.enqueue(async () => {
+            try {
+                await this.open(locator);
+            } finally {
+                this.arriving -= 1;
+            }
+        });
     }
 
     /** Goes to an href in the book, such as a table of contents entry's. */
@@ -781,7 +791,7 @@ export class BookView {
             resource: slot.resource,
             page: state.page,
             pageCount: state.pageCount,
-            turned,
+            turned: turned && this.arriving === 0,
             position: start + offset + 1,
             positionCount: this.positionCount,
             chapter,
