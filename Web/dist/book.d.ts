@@ -23,6 +23,14 @@ export interface BookLocation {
     /** The page within the resource, from 0, and how many it has. */
     page: number;
     pageCount: number;
+    /**
+     * Whether the reader turned or jumped to this page. It's false for the
+     * page the book opens on, the one `goTo` lands on, and one laid out
+     * again under the reader by a new size or preferences. Those hold the
+     * place they were opened at but start before it, so an app that saves
+     * them as a new place moves the reader back.
+     */
+    turned: boolean;
     /** The 1-based position, and how many the book has: fixed points that don't move with the text size. */
     position: number;
     positionCount: number;
@@ -93,6 +101,8 @@ export declare class BookView {
     private readonly positionCount;
     private destroyed;
     private lastLocation;
+    /** Calls to `goTo` waiting for the turns and jumps before them. */
+    private arriving;
     /** The end the reader has turned onto, shown over the page it came from. */
     private edge;
     private readonly ends;
@@ -103,7 +113,12 @@ export declare class BookView {
     get location(): BookLocation | undefined;
     next(): Promise<void>;
     previous(): Promise<void>;
-    /** Goes to a place saved earlier, by its text when it has some, else its progression. */
+    /**
+     * Goes to a place saved earlier, by its text when it has some, else its
+     * progression. It's a place already kept, so where it lands isn't
+     * reported as `turned`. A turn or jump still loading when this
+     * is called isn't reported at all, since the place replaces it.
+     */
     goTo(locator: Locator): Promise<void>;
     /** Goes to an href in the book, such as a table of contents entry's. */
     goToHref(href: string): Promise<void>;

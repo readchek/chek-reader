@@ -167,6 +167,8 @@ await controller.goForward()
 await controller.setPreferences(ReaderPreferences(fontScale: 1.5, theme: .dark))
 ```
 
+To save a reading place, save `turnedLocation`, the last page the reader turned or jumped to. `location` also changes when a page is only laid out, as a book opens, the screen turns or the text size changes. That page starts before the place it was opened at, so saving it moves the reader back.
+
 To go on to a series' next chapter when the reader turns past the last page, watch `turnsPastEnd`. It counts taps, keys and swipes toward a next page that isn't there, and pulls past the end of a scrolled comic. `turnsPastStart` counts the same back past the first page. Open the chapter before with `fromEnd: true`, so reading back arrives at its last page. PDF doesn't report either yet:
 
 ```swift
@@ -261,7 +263,7 @@ const view = new BookView(element, epub, {
 }, { frameUrl: "/reader-frame/frame.html" }, savedLocator)
 ```
 
-Each page is in a sandboxed frame, so while it has focus the app's document doesn't see key presses or mouse moves. `BookView` passes the keys it doesn't use, such as Escape, to the `key` event, and reports mouse moves over the page to the `pointer` event, for apps that show their controls on hover. `chapterAt(progression)` names the chapter at a point through the book, such as under a slider's thumb.
+Each page is in a sandboxed frame, so while it has focus the app's document doesn't see key presses or mouse moves. `BookView` passes the keys it doesn't use, such as Escape, to the `key` event, and reports mouse moves over the page to the `pointer` event, for apps that show their controls on hover. A location's `turned` says whether the reader turned to the page. Save only those as a new place: the page a book opens on, or one laid out again by a new window size, starts before the place it holds. `chapterAt(progression)` names the chapter at a point through the book, such as under a slider's thumb.
 
 To read on from one chapter or book into the next, give either view an element for each end. `ComicView` takes `{ before, after }` as its last argument, and `BookView` takes them as the `ends` option. The view places `after` one turn past the last page, or below the last page of a scrolled comic, and `before` one turn ahead of the first. Draw what you like in them, such as the next chapter's title. The location's `edge` says when one is showing. When the reader turns or scrolls on through an end, the `leave` event fires with `"after"` or `"before"`, and your app opens what's there. Turning the other way returns to the page they came from. Pass `"end"` as a `ComicView`'s start to open a chapter at its last page, for a reader coming back into it.
 

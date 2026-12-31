@@ -71,7 +71,8 @@ final class ImageNavigator: ReaderNavigator {
         guard let controller, controller.attach(self, session: session),
               let location = controller.location ?? publication.startLocator
         else { return }
-        _ = await go(to: location)
+        guard let index = publication.readingOrderIndex(of: location) else { return }
+        _ = await show(index, isTurn: false)
     }
 
     /// Sets the size pages are shown at, decoding them again when it
@@ -87,7 +88,7 @@ final class ImageNavigator: ReaderNavigator {
         }
         loading.removeAll()
         if let index {
-            Task { _ = await show(index) }
+            Task { _ = await show(index, isTurn: false) }
         }
     }
 
@@ -191,11 +192,11 @@ final class ImageNavigator: ReaderNavigator {
         return await show(target)
     }
 
-    private func show(_ target: Int) async -> Bool {
+    private func show(_ target: Int, isTurn: Bool = true) async -> Bool {
         guard publication.readingOrder.indices.contains(target) else { return false }
         if let pager {
             pager.display(page: target, animated: index != nil && index != target)
-            didShow(target)
+            didShow(target, isTurn: isTurn)
             return true
         }
         generation += 1
@@ -207,7 +208,7 @@ final class ImageNavigator: ReaderNavigator {
         // The pager can appear while the page decodes, showing wherever it
         // started, so it's told where to be.
         pager?.display(page: target, animated: false)
-        report()
+        report(isTurn: isTurn)
         keep(around: target)
         return page != nil
     }
@@ -245,20 +246,20 @@ final class ImageNavigator: ReaderNavigator {
     }
 
     /// Records the page the pager settled on after a turn.
-    func didShow(_ target: Int) {
+    func didShow(_ target: Int, isTurn: Bool = true) {
         guard target != index else { return }
         index = target
-        report()
+        report(isTurn: isTurn)
         keep(around: target)
     }
 
-    private func report() {
+    private func report(isTurn: Bool) {
         guard let index, var locator = publication.locator(for: publication.readingOrder[index]) else { return }
         locator.locations.progression = 0
         if let chapter = chapters.last(where: { $0.page <= index }) {
             locator.title = chapter.title
         }
-        controller?.navigator(session: session, didMoveTo: locator)
+        controller?.navigator(session: session, didMoveTo: locator, isTurn: isTurn)
     }
 
     // MARK: - Decoding
