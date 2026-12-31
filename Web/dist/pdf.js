@@ -137,7 +137,8 @@ async function outline(document, sections) {
             if (href && title)
                 items.push({ title, href, children });
             else
-                items.push(...children);
+                for (const child of children)
+                    items.push(child); // spreading a huge list overflows the stack
         }
         return items;
     };

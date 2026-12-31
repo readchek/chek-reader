@@ -35,18 +35,33 @@ enum MOBIText {
             let length = TrailingEntries.textLength(of: record, flags: header.extraDataFlags)
             let input = Array(record[0..<length])
             compressedLength += input.count
+            // A record may not take the text past the compression ratio
+            // either. Checked while it's decoded rather than after, since
+            // HUFF/CDIC phrases can nest, and a few bytes of them would
+            // otherwise expand to the whole uncompressed limit first.
             let remaining = limit - text.count
-            switch header.compression {
-            case .none:
-                guard input.count <= remaining else { throw .limitExceeded(.uncompressedBytes) }
-                text += input
-            case .palmDOC:
-                text += try PalmDOC.decompress(input, limit: remaining)
-            case .huffCDIC:
-                // Set above whenever the compression is HUFF/CDIC. Calling
-                // through the optional mutates the decoder in place, so its
-                // dictionary isn't copied for every record.
-                text += try huffCDIC?.decompress(input, limit: remaining) ?? []
+            let ratioAllows = Double(compressedLength) * limits.maxCompressionRatio
+            var recordLimit = remaining
+            if ratioAllows < Double(remaining) {
+                recordLimit = max(0, Int(ratioAllows) - text.count)
+            }
+            if header.compression == .none, input.count > remaining {
+                throw .limitExceeded(.uncompressedBytes)
+            }
+            do throws(ReaderError) {
+                switch header.compression {
+                case .none:
+                    text += input
+                case .palmDOC:
+                    text += try PalmDOC.decompress(input, limit: recordLimit)
+                case .huffCDIC:
+                    // Set above whenever the compression is HUFF/CDIC. Calling
+                    // through the optional mutates the decoder in place, so its
+                    // dictionary isn't copied for every record.
+                    text += try huffCDIC?.decompress(input, limit: recordLimit) ?? []
+                }
+            } catch .limitExceeded(.uncompressedBytes) where recordLimit < remaining {
+                throw .limitExceeded(.compressionRatio)
             }
             if compressedLength > 0, Double(text.count) > Double(compressedLength) * limits.maxCompressionRatio {
                 throw .limitExceeded(.compressionRatio)

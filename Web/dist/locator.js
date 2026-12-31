@@ -28,16 +28,17 @@ export function comicPageIndex(locator, count) {
     if (!locator || count <= 0)
         return undefined;
     const clamp = (index) => Math.min(Math.max(index, 0), count - 1);
-    const match = /^pages\/(\d+)$/.exec(locator.href);
+    // A locator comes back from wherever the app stored it, so its fields may be missing or of another type.
+    const match = typeof locator.href === "string" ? /^pages\/(\d+)$/.exec(locator.href) : null;
     if (match) {
         const number = Number(match[1]);
         return number >= 1 && number <= count ? number - 1 : undefined;
     }
     const position = locator.locations?.position;
-    if (position !== undefined && Number.isInteger(position) && position >= 1)
+    if (typeof position === "number" && Number.isInteger(position) && position >= 1)
         return clamp(position - 1);
     const total = locator.locations?.totalProgression;
-    if (total !== undefined && total >= 0 && total <= 1)
+    if (typeof total === "number" && total >= 0 && total <= 1)
         return clamp(Math.floor(total * count));
     return undefined;
 }
@@ -63,8 +64,15 @@ export function pdfPageIndex(locator, count) {
     if (!locator || count <= 0)
         return undefined;
     const clamp = (index) => Math.min(Math.max(index, 0), count - 1);
-    const fragments = [...(locator.locations?.fragments ?? []), locator.href.split("#")[1] ?? ""];
+    // A locator comes back from wherever the app stored it, so its fields may be missing or of another type.
+    const stored = locator.locations?.fragments;
+    const fragments = [
+        ...(Array.isArray(stored) ? stored : []),
+        typeof locator.href === "string" ? (locator.href.split("#")[1] ?? "") : "",
+    ];
     for (const fragment of fragments) {
+        if (typeof fragment !== "string")
+            continue;
         for (const parameter of fragment.split("&")) {
             const match = /^page=(\d+)$/.exec(parameter);
             if (match)
@@ -72,10 +80,10 @@ export function pdfPageIndex(locator, count) {
         }
     }
     const position = locator.locations?.position;
-    if (position !== undefined && Number.isInteger(position) && position >= 1)
+    if (typeof position === "number" && Number.isInteger(position) && position >= 1)
         return clamp(position - 1);
     const progression = locator.locations?.totalProgression ?? locator.locations?.progression;
-    if (progression !== undefined && progression >= 0 && progression <= 1)
+    if (typeof progression === "number" && progression >= 0 && progression <= 1)
         return clamp(Math.floor(progression * count));
     return undefined;
 }

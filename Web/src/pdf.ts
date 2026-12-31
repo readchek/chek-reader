@@ -149,7 +149,7 @@ async function outline(document: PDFDocumentProxy, sections: { page: number; tit
             const href = page === undefined ? children[0]?.href : `${pdfHref}#page=${page + 1}`;
             if (page !== undefined && title) sections.push({ page, title });
             if (href && title) items.push({ title, href, children });
-            else items.push(...children);
+            else for (const child of children) items.push(child); // spreading a huge list overflows the stack
         }
         return items;
     };

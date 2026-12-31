@@ -89,8 +89,13 @@ enum KF8Tables {
                 guard fragment.length >= 0, base <= text.count - fragment.length else {
                     throw .malformed(reason: "A KF8 fragment in skeleton \(number) lies outside the text.")
                 }
+                // Compared before subtracting: the position is a number
+                // written in the file, so it can be anything an Int holds.
+                guard fragment.insertPosition >= skeleton.start else {
+                    throw .malformed(reason: "A KF8 fragment in skeleton \(number) is inserted outside its file.")
+                }
                 let insert = fragment.insertPosition - skeleton.start
-                guard insert >= 0, insert <= bytes.count else {
+                guard insert <= bytes.count else {
                     throw .malformed(reason: "A KF8 fragment in skeleton \(number) is inserted outside its file.")
                 }
                 // KindleUnpack repairs an insert position inside a tag from
@@ -106,6 +111,13 @@ enum KF8Tables {
             total += bytes.count
             guard total <= limit else {
                 throw .limitExceeded(.uncompressedBytes)
+            }
+            // Each byte of the text belongs to one file, so the files of a
+            // real book total the text's length. Tables that give the same
+            // text to thousands of files would otherwise grow a small book
+            // to the whole limit in memory.
+            guard total / 2 <= text.count else {
+                throw .malformed(reason: "The KF8 skeleton table uses the same text for several files.")
             }
             parts.append(Part(bytes: bytes, start: skeleton.start, end: base))
         }
