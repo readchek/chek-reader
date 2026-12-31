@@ -33,20 +33,21 @@ import Testing
     /// A Windows-1252 book whose text is HUFF/CDIC compressed, with one
     /// phrase nested in another.
     static var huffCDIC: Data {
-        // With the test HUFF table, byte `b` of the text selects phrase 255 - `b`.
-        var fixture = MOBIFixture(bytes: [0x00, 0x02, 0x01, 0x02, 0x03])
+        huffCDICBook(text: [0x00, 0x02, 0x01, 0x02, 0x03], textLength: 13 * 5, phrases: [
+            0x00: (Array("<html><body><p>".utf8), false),
+            0x01: (Array("</p><mbp:pagebreak/><p>".utf8), false),
+            0x02: ([0x04, 0x04], true),
+            0x03: (Array("</p></body></html>".utf8), false),
+            0x04: (Array("Hello there. ".utf8), false),
+        ])
+    }
+
+    /// A book whose one text record is `text`, HUFF/CDIC compressed with
+    /// the test HUFF table, where byte `b` selects the phrase keyed `b`.
+    static func huffCDICBook(text: [UInt8], textLength: Int, phrases: [UInt8: (bytes: [UInt8], compressed: Bool)]) -> Data {
+        var fixture = MOBIFixture(bytes: text)
         fixture.encoding = 1252
-        fixture.images = [
-            HuffCDICTests.huff,
-            HuffCDICTests.cdic([
-                0x00: (Array("<html><body><p>".utf8), false),
-                0x01: (Array("</p><mbp:pagebreak/><p>".utf8), false),
-                0x02: ([0x04, 0x04], true),
-                0x03: (Array("</p></body></html>".utf8), false),
-                0x04: (Array("Hello there. ".utf8), false),
-            ]),
-            MOBIModuleTests.jpeg,
-        ]
+        fixture.images = [HuffCDICTests.huff, HuffCDICTests.cdic(phrases), MOBIModuleTests.jpeg]
         var data = fixture.data()
         // The fixture writes neither HUFF/CDIC compression nor where its
         // records are, so both go straight into the header record.
@@ -58,7 +59,7 @@ import Testing
             }
         }
         put(17480, width: 2, at: 0)
-        put(13 * 5, width: 4, at: 4)
+        put(UInt32(textLength), width: 4, at: 4)
         put(2, width: 4, at: 0x70)
         put(2, width: 4, at: 0x74)
         return data
@@ -132,6 +133,25 @@ import Testing
                     #expect(output.count <= limit, "\(item.name)")
                 }
             }
+        }
+    }
+
+    // MARK: - Inputs that broke something
+
+    /// Three phrases, each a thousand copies of the one before, make a
+    /// gigabyte from one byte of text. The ratio was only checked after a
+    /// record was decoded, so the text grew to the whole uncompressed
+    /// limit, 4 GiB by default, before the book was refused.
+    @Test func refusesNestedPhrasesBeforeExpandingThem() async {
+        let book = Self.huffCDICBook(text: [0x02], textLength: 1_000_000_000, phrases: [
+            0x00: ([UInt8](repeating: UInt8(ascii: "A"), count: 1000), false),
+            0x01: ([UInt8](repeating: 0x00, count: 1000), true),
+            0x02: ([UInt8](repeating: 0x01, count: 1000), true),
+        ])
+        // The limit is lowered so that failing this test costs 64 MiB.
+        let limits = ReaderLimits(maxUncompressedBytes: 64 << 20)
+        await #expect(throws: ReaderError.limitExceeded(.compressionRatio)) {
+            _ = try await MOBIModule.open(.data(book, fileName: "book.mobi"), format: .mobi, limits: limits)
         }
     }
 }
