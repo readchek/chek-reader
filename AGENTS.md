@@ -35,6 +35,7 @@ Treat these as settled. Raise a change with the maintainer instead of working ar
 | `Examples/ChekReaderDemo` | Read-only document viewer built on the SwiftUI `Document` protocol |
 | `Scripts/Reader` | TypeScript page layout script. It compiles into `Sources/ChekReaderNavigator/Resources/reader.js`, which is committed; CI fails if the two differ |
 | `Web` | Chek Reader for the web, the `@readchek/reader` TypeScript package for comics, EPUB, plain text and Markdown. Its text and Markdown conversion ports `ChekReaderText` and must produce the same bytes, so change both together. `Web/dist/frame` holds the book frame and a copy of `reader.js`. Its `package.json` is at the root so apps can install it from GitHub. `Web/dist` is committed; CI fails if it differs from `Web/src` |
+| `docs/adr` | Decision records |
 | `Benchmarks` | Benchmark app and corpus comparing readers in the simulator; links Readium only to measure it. See its README |
 
 ## Build and test
@@ -53,6 +54,16 @@ After changing `Scripts/Reader`, run `npm ci && npm test` there and commit the r
 CI runs all of these, and also builds and tests the package on Linux. It can run on the maintainers' own Mac and Linux machines, switched by repository variables; see `.github/RUNNERS.md` before changing where a job runs. Keep the core, format and navigator targets free of UIKit, AppKit and SwiftUI so the Linux job keeps passing. Wrap SwiftUI code in `#if canImport(SwiftUI)`.
 
 Before you push, build and test whatever you changed. If your environment can't build a target, say so in the PR rather than guessing.
+
+## Gotchas
+
+- `Sources/ChekReaderNavigator/Resources/reader.js` and `Web/dist` are build output that's committed. Edit the TypeScript, rebuild and commit both; CI fails when they differ.
+- The tests in `Scripts/Reader` run in real browsers. They need `npx playwright install webkit chromium` once, and `READER_BROWSER` picks one. The Reader script workflow skips draft pull requests, so run them yourself.
+- Linux CI runs in `swift:6.4-noble` with `libarchive-dev`. Run that image to reproduce it from a machine without Linux.
+- The apps pin this package: the iOS app to a release tag, the web app to a commit, and Android keeps its own copy of `Web/dist`. A fix reaches them only when each pin moves.
+- A release is only a tag, made by the Release workflow. Ask a maintainer before running it.
+
+Why the main choices were made is in [docs/adr](docs/adr/README.md). `.claude/skills` has the repeated workflows.
 
 ## Code conventions
 
