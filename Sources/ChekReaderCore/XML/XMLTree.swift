@@ -80,9 +80,6 @@ package enum XMLTree {
     static func prepare(_ data: Data) throws(ReaderError) -> Prepared {
         let start = [UInt8](data.prefix(4))
         var prepared = data
-        // Whether `prepared` is UTF-8, or else bytes in some other
-        // encoding that are left for the parser to decode.
-        var isUTF8 = true
         if let wide = wideEncoding(of: start) {
             guard let text = String(data: data.dropFirst(wide.markLength), encoding: wide.encoding) else {
                 throw .malformed(reason: "An XML document starts as UTF-16 or UTF-32 text but isn't valid in that encoding.")
@@ -93,15 +90,11 @@ package enum XMLTree {
             // Linux nothing could keep the parser's crashes away from it.
             #if !canImport(Darwin)
             throw .malformed(reason: "An XML document is in EBCDIC, which can't be read here. Convert the document to UTF-8.")
-            #else
-            isUTF8 = false
             #endif
         } else if let encoding = legacyEncoding(of: data) {
-            isUTF8 = false
             #if canImport(Glibc) || canImport(Musl)
             if let converted = convertToUTF8(data, from: encoding.lowercased()) {
                 prepared = removingDeclaredEncoding(Data(String(decoding: converted, as: UTF8.self).utf8))
-                isUTF8 = true
             } else if parserKnows(encoding: encoding), let end = declaredEncoding(in: data)?.declarationEnd {
                 // The declaration is written again the one way the parser
                 // is known to take the encoding from. Had it found fault
@@ -111,15 +104,16 @@ package enum XMLTree {
             } else {
                 throw .malformed(reason: "An XML document declares the encoding \(encoding), which can't be decoded. Convert the document to UTF-8.")
             }
+            #else
+            _ = encoding
             #endif
         } else if String(data: data, encoding: .utf8) == nil {
             prepared = repairingUTF8(data)
         }
         #if canImport(Darwin)
-        _ = isUTF8
         return Prepared(data: prepared, marker: nil)
         #else
-        return givingDataToProcessingInstructions(prepared, isUTF8: isUTF8)
+        return givingDataToProcessingInstructions(prepared)
         #endif
     }
 
@@ -340,10 +334,9 @@ package enum XMLTree {
     /// the text as it was written. In an instruction they are its data,
     /// which nothing reads.
     ///
-    /// A document that isn't UTF-8 here is in an encoding only the parser
-    /// knows. A marker can't be written in it, so it gets the space alone,
-    /// and `<?php?>` written as text in such a document reads `<?php ?>`.
-    private static func givingDataToProcessingInstructions(_ data: Data, isUTF8: Bool) -> Prepared {
+    /// The marker is ASCII, so it reads the same in a document left in
+    /// its own encoding for the parser to decode.
+    private static func givingDataToProcessingInstructions(_ data: Data) -> Prepared {
         let bytes = [UInt8](data)
         let question = UInt8(ascii: "?")
         var insertions: [Int] = []
@@ -370,19 +363,17 @@ package enum XMLTree {
         }
         guard !insertions.isEmpty else { return Prepared(data: data, marker: nil) }
 
+        // A marker the document doesn't have. The first is free unless
+        // the document was written to have it. If a thousand are taken,
+        // the space goes in alone and stays in such text.
         var inserted: [UInt8] = [0x20]
         var marker: String?
-        if isUTF8 {
-            // Two private-use characters the document doesn't have next
-            // to each other. Among 3,000 pairs one is always free in
-            // practice; if none is, the space goes in alone.
-            for offset in stride(from: 0, to: 6000, by: 2) {
-                let candidate = String(String.UnicodeScalarView([0xE000 + offset, 0xE001 + offset].compactMap { Unicode.Scalar($0 as Int) }))
-                if data.range(of: Data(candidate.utf8)) == nil {
-                    marker = " " + candidate
-                    inserted += Array(candidate.utf8)
-                    break
-                }
+        for number in 0..<1000 {
+            let candidate = "chek.pi.\(number)."
+            if data.range(of: Data(candidate.utf8)) == nil {
+                marker = " " + candidate
+                inserted += Array(candidate.utf8)
+                break
             }
         }
 

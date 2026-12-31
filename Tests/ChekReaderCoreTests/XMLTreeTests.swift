@@ -160,7 +160,8 @@ import Testing
         ("<r><![CDATA[<?php?>]]><s>a<?b:c?>d</s></r>", ["<?php?>"], "ad"),
         ("<r><![CDATA[1<?2]]>3?>4<s/></r>", ["1<?23?>4"], ""),
         ("<r>a<!-- <?x?> -->b<![CDATA[<?y?>]]>c<?z?>d<s>?></s></r>", ["ab<?y?>cd"], "?>"),
-        ("<r><![CDATA[ <?a?> \u{E000}\u{E001} <?b?>]]><s/></r>", [" <?a?> \u{E000}\u{E001} <?b?>"], ""),
+        // Text that happens to be what's put into the document.
+        ("<r><![CDATA[ <?a?> chek.pi.0. <?b?>]]> chek.pi.1.<s/></r>", [" <?a?> chek.pi.0. <?b?> chek.pi.1."], ""),
     ])
     func keepsTextThatLooksLikeAProcessingInstruction(xml: String, text: [String], inner: String) throws {
         let root = try XMLTree.parse(Data(xml.utf8), limits: .default)
@@ -204,6 +205,14 @@ import Testing
         let root = try XMLTree.parse(data, limits: .default)
         #expect(root.attribute("a") == text)
         #expect(root.firstElement(named: "t")?.text == text)
+    }
+
+    /// Text that looks like a processing instruction reads as written in
+    /// such a document too.
+    @Test func keepsTextInAnEncodingOnlyTheParserKnows() throws {
+        let data = Data("<?xml version=\"1.0\" encoding=\"x-sjis\"?><?break?><r><![CDATA[<?php?> ".utf8)
+            + Data([0x93, 0xFA]) + Data("]]>3?>4</r>".utf8)
+        #expect(try XMLTree.parse(data, limits: .default).text == "<?php?> \u{65E5}3?>4")
     }
     #endif
 
