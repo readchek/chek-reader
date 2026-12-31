@@ -163,9 +163,7 @@ struct LibArchiveContainer: PublicationContainer {
     private static func readData(from archive: OpaquePointer, size: Int64?, limits: ReaderLimits) throws(ReaderError) -> Data {
         let cap = Int(min(limits.maxResourceBytes, Int64(Int.max)))
         var data = Data()
-        if let size {
-            data.reserveCapacity(Int(min(size, Int64(cap))))
-        }
+        data.reserveCapacity(initialCapacity(promised: size, cap: cap))
         var chunk = [UInt8](repeating: 0, count: 64 * 1024)
         while true {
             try ReaderError.checkCancellation()
@@ -185,6 +183,17 @@ struct LibArchiveContainer: PublicationContainer {
             throw .malformed(reason: "An entry has \(data.count) bytes where its header promised \(size). The archive may be truncated.")
         }
         return data
+    }
+
+    /// How much room to set aside before reading an entry. The size is
+    /// only what the header promises, and a header can promise the whole
+    /// resource limit for an entry of a few bytes, so no more than this is
+    /// taken on its word. A larger entry grows as its data arrives.
+    static let largestTrustedSize = 1 << 20
+
+    static func initialCapacity(promised size: Int64?, cap: Int) -> Int {
+        guard let size, size > 0 else { return 0 }
+        return Int(min(size, Int64(min(cap, largestTrustedSize))))
     }
 
     /// libarchive's message for the last failure, as a reader error.

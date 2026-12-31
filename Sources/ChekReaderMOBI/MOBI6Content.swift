@@ -176,13 +176,23 @@ struct MOBI6Content {
     private func skippedRanges() -> [(range: Range<Int>, isPageBreak: Bool)] {
         var ranges: [(range: Range<Int>, isPageBreak: Bool)] = []
         var skipUntil = 0
+        // The last end tag of each element that's skipped whole. A start
+        // tag after it has no end tag, which saves looking for one through
+        // the rest of the text for every such tag.
+        var lastEndTag: [String: Int] = [:]
+        for (index, tag) in tags.enumerated() where tag.kind == .end && (tag.name == "head" || tag.name == "guide") {
+            lastEndTag[tag.name] = index
+        }
         for (index, tag) in tags.enumerated() where tag.range.lowerBound >= skipUntil {
             switch (tag.kind, tag.name) {
             case (.start, "mbp:pagebreak"):
                 ranges.append((range: tag.range, isPageBreak: true))
             case (.start, "head"), (.start, "guide"):
                 // The whole element goes, up to its end tag.
-                let end = tags[(index + 1)...].first { $0.kind == .end && $0.name == tag.name }?.range.upperBound ?? tag.range.upperBound
+                var end = tag.range.upperBound
+                if index < lastEndTag[tag.name] ?? -1 {
+                    end = tags[(index + 1)...].first { $0.kind == .end && $0.name == tag.name }?.range.upperBound ?? end
+                }
                 ranges.append((range: tag.range.lowerBound..<end, isPageBreak: false))
                 skipUntil = end
             case (.start, "html"), (.end, "html"), (.start, "body"), (.end, "body"), (.end, "mbp:pagebreak"):
@@ -260,11 +270,32 @@ struct MOBI6Content {
         let end = skipped.first { $0.isPageBreak && $0.range.lowerBound > start }?.range.lowerBound ?? text.count
         var entries: [TableOfContentsBuilder.Entry] = []
         let regionTags = tags.filter { $0.range.lowerBound >= start && $0.range.upperBound <= end }
+        // Where each link's text ends: at the next `</a>`, as long as no
+        // other contents link starts first. An anchor inside the text, such
+        // as `<a id="p1"/>` or `<a name="p1"></a>`, isn't a link, so the
+        // text goes on past it. A link inside a link is never valid, and
+        // stopping there means a page of links that are never closed isn't
+        // read to its end once for every link. Worked out in one pass from
+        // the end.
+        let positions = regionTags.map { tag in
+            tag.kind == .start && tag.name == "a" ? Self.filepos(in: Markup.attributes(of: tag, in: text)) : nil
+        }
+        var textEnds = [Int?](repeating: nil, count: regionTags.count)
+        var nextEndTag: Int?
+        var nextLink: Int?
+        for index in regionTags.indices.reversed() {
+            if let nextEndTag {
+                textEnds[index] = min(nextEndTag, nextLink ?? nextEndTag)
+            }
+            if regionTags[index].name == "a", regionTags[index].kind == .end {
+                nextEndTag = regionTags[index].range.lowerBound
+            } else if positions[index] != nil {
+                nextLink = regionTags[index].range.lowerBound
+            }
+        }
         for (index, tag) in regionTags.enumerated() where tag.kind == .start && tag.name == "a" {
-            guard let filepos = Self.filepos(in: Markup.attributes(of: tag, in: text)),
-                  let href = hrefs[filepos]
-            else { continue }
-            let close = regionTags[(index + 1)...].first { $0.kind == .end && $0.name == "a" }?.range.lowerBound ?? tag.range.upperBound
+            guard let filepos = positions[index], let href = hrefs[filepos] else { continue }
+            let close = textEnds[index] ?? tag.range.upperBound
             let title = Self.plainText(Array(text[tag.range.upperBound..<close]), encoding: encoding)
             guard !title.isEmpty else { continue }
             entries.append(TableOfContentsBuilder.Entry(title: title, href: "text/" + href, depth: 0))

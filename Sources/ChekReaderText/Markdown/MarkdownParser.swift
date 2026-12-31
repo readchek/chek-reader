@@ -53,12 +53,16 @@ struct MarkdownParser {
         }
 
         if metadata.title == nil {
-            metadata.title = headings.first { $0.level == levels.min() }.map { Self.plain($0.text) }
+            let lowest = levels.min()
+            metadata.title = headings.first { $0.level == lowest }.map { Self.plain($0.text) }
                 ?? TextDecoding.title(fromFileName: fileName)
         }
 
         let hrefs = chapters.indices.map { String(format: "text/chapter-%04d.xhtml", $0 + 1) }
         let chapterOfID = Dictionary(headings.map { ($0.id, $0.chapter) }, uniquingKeysWith: { first, _ in first })
+        // Looked up once here, since looking through every heading for each chapter takes
+        // minutes when a file is thousands of headings.
+        let firstHeading = Dictionary(headings.map { ($0.chapter, $0.text) }, uniquingKeysWith: { first, _ in first })
         var resources: [String: Data] = [TextStyles.path: Data(TextStyles.css.utf8)]
         var readingOrder: [Link] = []
         for (index, chapter) in chapters.enumerated() {
@@ -68,7 +72,7 @@ struct MarkdownParser {
                 guard let target = chapterOfID[id] else { return nil }
                 return target == index ? destination : "\(hrefs[target].dropFirst(5))#\(id)"
             }
-            let title = headings.first { $0.chapter == index }.map { Self.plain($0.text) } ?? metadata.title
+            let title = firstHeading[index].map { Self.plain($0) } ?? metadata.title
             let html = MarkdownRenderer(inline: inline).render(chapter)
             resources[hrefs[index]] = XHTML.document(
                 title: title,
@@ -110,22 +114,61 @@ struct MarkdownParser {
         return children(deeperThan: 0)
     }
 
-    /// A heading's text without its Markdown, for titles.
+    /// A heading's text without its Markdown, for titles. Links keep their
+    /// text; brackets that aren't links, and underscores inside words, stay.
     static func plain(_ text: String) -> String {
-        var result = ""
-        var skipping = false
-        for character in text {
-            switch character {
-            case "*", "_", "`", "~": continue
-            case "]": skipping = true
-            case "(" where skipping: continue
-            case ")" where skipping: skipping = false
-            case "[": continue
-            default:
-                if !skipping || character == " " { result.append(character) }
+        // By scalar, as the web reader does, so both give the same ids.
+        let scalars = Array(text.unicodeScalars)
+        let closing = closingBrackets(in: scalars)
+        /// Where to go on from at a link's `]`, past its address.
+        var skips: [Int: Int] = [:]
+        func isLink(at index: Int) -> Bool {
+            guard scalars[index] == "[", let end = closing[index],
+                  end + 1 < scalars.count, scalars[end + 1] == "(",
+                  let last = closing[end + 1]
+            else { return false }
+            skips[end] = last + 1
+            return true
+        }
+        func isWord(_ index: Int) -> Bool {
+            guard scalars.indices.contains(index) else { return false }
+            return scalars[index].isWord
+        }
+        var result = String.UnicodeScalarView()
+        var index = 0
+        while index < scalars.count {
+            let scalar = scalars[index]
+            if let next = skips[index] {
+                index = next
+                continue
+            }
+            switch scalar {
+            case "*", "`", "~": break
+            case "_" where !(isWord(index - 1) && isWord(index + 1)): break
+            case "[" where isLink(at: index): break
+            case "!" where index + 1 < scalars.count && isLink(at: index + 1): break
+            default: result.append(scalar)
+            }
+            index += 1
+        }
+        return String(result).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Where each `[` and `(` is closed, found in one pass.
+    private static func closingBrackets(in scalars: [Unicode.Scalar]) -> [Int: Int] {
+        var closing: [Int: Int] = [:]
+        var square: [Int] = []
+        var round: [Int] = []
+        for (index, scalar) in scalars.enumerated() {
+            switch scalar {
+            case "[": square.append(index)
+            case "(": round.append(index)
+            case "]": if let start = square.popLast() { closing[start] = index }
+            case ")": if let start = round.popLast() { closing[start] = index }
+            default: break
             }
         }
-        return result.trimmingCharacters(in: .whitespaces)
+        return closing
     }
 
     // MARK: - Front matter
@@ -157,22 +200,50 @@ struct Slugs {
     private var used: [String: Int] = [:]
 
     mutating func make(from text: String) -> String {
-        var slug = ""
-        for character in MarkdownParser.plain(text).lowercased() {
-            if character.isLetter || character.isNumber || character == "-" || character == "_" {
-                slug.append(character)
-            } else if character == " " {
-                slug.append("-")
+        // By scalar and in one normal form, as the web reader does, so both
+        // give the same id. Vowel signs and accents stay with their letters.
+        var kept = String.UnicodeScalarView()
+        for scalar in MarkdownParser.plain(text).lowercased().precomposedStringWithCanonicalMapping.unicodeScalars {
+            if scalar.isWord || scalar == "-" || scalar == "_" {
+                kept.append(scalar)
+            } else if scalar == " " {
+                kept.append("-")
             }
         }
-        if slug.isEmpty || slug.first?.isNumber == true {
+        var slug = String(kept)
+        if slug.isEmpty || kept.first?.isNumber == true {
             slug = "section-" + slug
         }
-        if let count = used[slug] {
-            used[slug] = count + 1
-            return "\(slug)-\(count)"
+        guard var count = used[slug] else {
+            used[slug] = 1
+            return slug
         }
+        // A heading of its own can already have the numbered id.
+        while used["\(slug)-\(count)"] != nil {
+            count += 1
+        }
+        used[slug] = count + 1
+        slug += "-\(count)"
         used[slug] = 1
         return slug
+    }
+}
+
+private extension Unicode.Scalar {
+    var isNumber: Bool {
+        switch properties.generalCategory {
+        case .decimalNumber, .letterNumber, .otherNumber: true
+        default: false
+        }
+    }
+
+    /// Whether it's a letter, a mark on one, or a number.
+    var isWord: Bool {
+        switch properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+             .nonspacingMark, .spacingMark, .enclosingMark:
+            true
+        default: isNumber
+        }
     }
 }

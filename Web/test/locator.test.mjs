@@ -40,3 +40,14 @@ test("a PDF locator's page comes from its fragment, then its position, then its 
     assert.equal(pdfPageIndex({ href: "publication.pdf", type: "application/pdf", locations: { progression: 0.5 } }, 10), 5);
     assert.equal(pdfPageIndex(null, 10), undefined);
 });
+
+// A locator comes back from wherever the app stored it, through JSON, so
+// nothing promises its fields are there or of the right type.
+test("a stored locator of the wrong shape names no page instead of throwing", () => {
+    for (const locator of [{}, { href: 3 }, { href: null, locations: null }, { href: "a", locations: { fragments: "page=2" } },
+        { href: "a", locations: { fragments: [3, null, {}] } }, { href: "a", locations: { position: "3", totalProgression: "0.5" } }, "pages/3", 7]) {
+        assert.equal(comicPageIndex(locator, 20), undefined, JSON.stringify(locator));
+        assert.equal(pdfPageIndex(locator, 20), undefined, JSON.stringify(locator));
+    }
+    assert.equal(pdfPageIndex({ locations: { fragments: [3, "page=4"] } }, 20), 3);
+});

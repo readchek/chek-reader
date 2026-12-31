@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { makeSlugs, markdownHtml } from "../dist/markdown.js";
+import { makeSlugs, markdownHtml, plain, renderMarkdown } from "../dist/markdown.js";
 import { TextBook } from "../dist/text.js";
 
 // These follow the Swift package's PlainTextTests and MarkdownTests, so the
@@ -141,9 +141,134 @@ test("deep Markdown nesting stays bounded", () => {
     assert.equal(markdownHtml("> ".repeat(200) + "deep").split("<blockquote>").length - 1, 32);
 });
 
+test("deeply nested Markdown links stay bounded", () => {
+    const nested = (count) => "[".repeat(count) + "a" + "](b)".repeat(count);
+    assert.equal(markdownHtml(nested(18)), `<p>${'<a href="b">'.repeat(16)}[[a](b)](b)${"</a>".repeat(16)}</p>`);
+    assert.equal(markdownHtml(nested(5000)).split("<a ").length - 1, 16);
+});
+
+/**
+ * How many times longer `body` takes with four times `size` than with
+ * `size`: the fastest of three runs of each, by the processor time this
+ * process used. Work in step with its size takes four times as long, and work
+ * done once for each part of it sixteen. The tests compare the two instead of
+ * allowing a number of seconds, and count processor time instead of time on
+ * the clock, so a busy machine doesn't fail them.
+ */
+function growth(size, body) {
+    const fastest = (count) => {
+        let least = Infinity;
+        for (let run = 0; run < 3; run += 1) {
+            const start = process.cpuUsage();
+            body(count);
+            const used = process.cpuUsage(start);
+            least = Math.min(least, (used.user + used.system) / 1000);
+        }
+        return least;
+    };
+    const small = fastest(size);
+    const large = fastest(size * 4);
+    return { small, large, linear: large / Math.max(small, 1e-6) < 10 || large < 20 };
+}
+
+// Openers that nothing closes used to be searched for to the end of the text
+// once each. The lengths are the Swift package's too, so the two keep the same text.
+test("unclosed Markdown inline syntax is read once", { timeout: 300_000 }, () => {
+    const lengths = [
+        ["[", 2_007], ["![", 4_007], ["[a](", 8_007], ["[^", 4_007], ["<", 8_007], ["***a ", 10_007],
+        ["*a **b ", 14_007], ["`a ``b ", 27_338], ["_a ~~b ", 14_007],
+    ];
+    for (const [pattern, length] of lengths) {
+        const measured = growth(2_000, (count) => {
+            const html = markdownHtml(pattern.repeat(count));
+            if (count === 2_000) {
+                assert.equal(new TextEncoder().encode(html).length, length, pattern);
+            }
+        });
+        assert.ok(measured.linear, `${pattern}: ${measured.small} ms, then ${measured.large} ms at four times the length`);
+    }
+});
+
+// What the searches may read is counted in Unicode scalars on both sides, so
+// the two stop reading inline syntax at the same place whatever the text is
+// made of. The Swift package's tests expect these same strings.
+test("Markdown runs out of searches where the Swift package does", () => {
+    const family = "\u{1F469}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466} ";
+    const marks = "a\u0301\u0327 ";
+    const tail = " end *em* `c` [l](u) <http://x.y>";
+    const link = '<a href="http://x.y">http://x.y</a>';
+    const read = ` end <em>em</em> <code>c</code> <a href="u">l</a> ${link}`;
+    const unread = ` end *em* \`c\` [l](u) ${link}`;
+    const brackets = (count) => "[".repeat(count);
+    assert.equal(markdownHtml(brackets(200) + family.repeat(100) + tail), `<p>${brackets(200)}${family.repeat(100)}${read}</p>`);
+    assert.equal(markdownHtml(brackets(300) + family.repeat(100) + tail), `<p>${brackets(300)}${family.repeat(100)}${unread}</p>`);
+    assert.equal(markdownHtml(brackets(200) + marks.repeat(250) + tail), `<p>${brackets(200)}${marks.repeat(250)}${read}</p>`);
+    assert.equal(markdownHtml(brackets(300) + marks.repeat(250) + tail), `<p>${brackets(300)}${marks.repeat(250)}${unread}</p>`);
+});
+
+// Each line break used to put the whole paragraph together again to see whether
+// it ended with two spaces, so four times the lines took sixteen times as long:
+// 29 seconds for 100,000.
+test("a long Markdown paragraph's line breaks are read once", { timeout: 300_000 }, () => {
+    const measured = growth(25_000, (count) => {
+        const html = markdownHtml("a  \n".repeat(count));
+        if (count === 100_000) {
+            assert.equal(html.length, 700_003);
+            assert.ok(html.startsWith("<p>a<br/>\na<br/>\n"));
+        }
+    });
+    assert.ok(measured.linear, `${measured.small} ms, then ${measured.large} ms at four times the length`);
+    assert.equal(markdownHtml("a &#32;&#32;\nb \nc`x`  \nd"), "<p>a<br/>\nb \nc<code>x</code><br/>\nd</p>");
+});
+
+test("a Markdown file of many headings has a chapter for each", async () => {
+    const book = await TextBook.markdown(blob("## a\n\n".repeat(10_000) + "# b\n"), "notes.md");
+    assert.equal(book.readingOrder.length, 10_001);
+    assert.equal(book.metadata.title, "b");
+});
+
+test("a Markdown file of 200,000 headings opens", { timeout: 120_000 }, () => {
+    // The lowest heading level was found by passing every level to Math.min
+    // as an argument, which overflows the stack past about 120,000 of them.
+    const { documents, metadata } = renderMarkdown("# a\n".repeat(200_000), "notes.md");
+    assert.equal(documents.length, 200_000);
+    assert.equal(metadata.title, "a");
+});
+
 test("heading ids are unique", () => {
     const slugs = makeSlugs();
     assert.equal(slugs.make("Hello, World!"), "hello-world");
     assert.equal(slugs.make("Hello World"), "hello-world-1");
     assert.equal(slugs.make("2024"), "section-2024");
+    // A numbered id is taken by whichever heading gets it first.
+    assert.deepEqual(["A", "A", "A 1", "A"].map((heading) => slugs.make(heading)), ["a", "a-1", "a-1-1", "a-2"]);
+    assert.deepEqual(["B 1", "B", "B"].map((heading) => slugs.make(heading)), ["b-1", "b", "b-2"]);
+    assert.deepEqual(["हिन्दी", "ΟΔΟΣ", "Cafe\u0301"].map((heading) => slugs.make(heading)), ["हिन्दी", "οδοσ", "café"]);
+});
+
+test("heading text keeps what isn't Markdown", () => {
+    for (const [heading, expected] of [
+        ["Chapter [1] begins", "Chapter [1] begins"],
+        ["See [the *map*](a.md) now", "See the map now"],
+        ["![Logo](a(b).png) Name", "Logo Name"],
+        ["“_Moby Dick_” reread", "“Moby Dick” reread"],
+        ["_Emma_’s World", "Emma’s World"],
+        ["a[i][j] indexing", "a[i][j] indexing"],
+        ["The snake_case _name_", "The snake_case name"],
+        ["Open [bracket", "Open [bracket"],
+        ["é_é (aside) ok", "é_é (aside) ok"],
+        ["[a [b](c) d](e) f", "a b d f"],
+    ]) {
+        assert.equal(plain(heading), expected);
+    }
+});
+
+test("only a Roman numeral alone splits plain text", async () => {
+    const book = async (word) => (await TextBook.plainText(blob(`${word}\n\nOne.\n\n${word}\n\nTwo.`), "a.txt")).toc.length;
+    for (const numeral of ["XIV", "iv", "I.", "LXXXVIII", "IIII"]) {
+        assert.equal(await book(numeral), 2, numeral);
+    }
+    for (const word of ["Civil", "Ill", "Li", "ILL"]) {
+        assert.equal(await book(word), 0, word);
+    }
 });

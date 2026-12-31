@@ -265,7 +265,11 @@ function isPlainHeading(paragraph) {
         return words.length <= 12;
     }
     // A Roman numeral alone, as some novels number their chapters.
-    return words.length === 1 && first.length <= 7 && /^[ivxlc]+$/.test(first);
+    // In one case, since "Li" is a name, and spelled as a numeral is, since
+    // "Civil" and "Ill" are words. Some old books write 4 as IIII.
+    const word = words[0];
+    return words.length === 1 && (word === first || word === word.toUpperCase())
+        && /^c{0,3}(xc|xl|l?x{0,3})(ix|iv|v?i{0,4})$/.test(first);
 }
 /** Project Gutenberg's header fields. */
 function gutenbergMetadata(lines) {

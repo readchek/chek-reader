@@ -34,6 +34,14 @@ package enum Inflate {
         return Data(inflater.output)
     }
 
+    /// How much room to set aside before decoding. `limit` is the size the
+    /// archive records, which can be hundreds of megabytes for data that
+    /// turns out to be damaged after a few bytes, so the room is sized
+    /// from the data that's really there and grows if it has to.
+    static func initialCapacity(inputCount: Int, limit: Int) -> Int {
+        min(limit, max(1 << 16, inputCount.multipliedReportingOverflow(by: 4).partialValue))
+    }
+
     #if canImport(Compression)
     private static func systemDecompress(_ input: Data, expectedSize: Int) throws(ReaderError) -> Data {
         guard !input.isEmpty else {
@@ -78,7 +86,7 @@ private struct Inflater {
     init(input: [UInt8], limit: Int) {
         self.input = input
         self.limit = limit
-        output.reserveCapacity(limit)
+        output.reserveCapacity(Inflate.initialCapacity(inputCount: input.count, limit: limit))
     }
 
     mutating func run() throws(ReaderError) {

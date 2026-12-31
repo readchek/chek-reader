@@ -24,7 +24,8 @@ export function renderMarkdown(text, fileName) {
     // once, so a document with one title and several sections is split at
     // the sections.
     const levels = blocks.flatMap((block) => (block.kind === "heading" ? [block.level] : []));
-    const lowest = levels.length > 0 ? Math.min(...levels) : undefined;
+    // Not `Math.min(...levels)`: spreading over a hundred thousand headings overflows the stack.
+    const lowest = levels.length > 0 ? levels.reduce((least, level) => Math.min(least, level)) : undefined;
     const splitLevel = [1, 2, 3].find((level) => levels.filter((l) => l === level).length > 1) ?? lowest ?? 0;
     // Give headings ids and decide which chapter each block goes in.
     const slugs = new Slugs();
@@ -51,6 +52,14 @@ export function renderMarkdown(text, fileName) {
             chapterOfId.set(heading.id, heading.chapter);
         }
     }
+    // Looked up once here, since looking through every heading for each chapter takes
+    // minutes when a file is thousands of headings.
+    const firstHeading = new Map();
+    for (const heading of headings) {
+        if (!firstHeading.has(heading.chapter)) {
+            firstHeading.set(heading.chapter, heading.text);
+        }
+    }
     const documents = chapters.map((chapter, index) => {
         const inline = new Inline((destination) => {
             if (!destination.startsWith("#")) {
@@ -63,8 +72,8 @@ export function renderMarkdown(text, fileName) {
             }
             return target === index ? destination : `${hrefs[target].slice(5)}#${id}`;
         });
-        const heading = headings.find((h) => h.chapter === index);
-        const title = heading ? plain(heading.text) : metadata.title || undefined;
+        const heading = firstHeading.get(index);
+        const title = heading !== undefined ? plain(heading) : metadata.title || undefined;
         const html = renderBlocks(chapter, inline);
         return { href: hrefs[index], xhtml: xhtmlDocument(title, metadata.language ?? undefined, html) };
     });
@@ -91,31 +100,67 @@ function nest(entries) {
     };
     return children(0);
 }
-/** A heading's text without its Markdown, for titles. */
+/**
+ * A heading's text without its Markdown, for titles. Links keep their text;
+ * brackets that aren't links, and underscores inside words, stay.
+ */
 export function plain(text) {
+    const characters = Array.from(text);
+    const closing = closingBrackets(characters);
+    // Where to go on from at a link's `]`, past its address.
+    const skips = new Map();
+    const isLink = (index) => {
+        const end = characters[index] === "[" ? closing.get(index) : undefined;
+        if (end === undefined || characters[end + 1] !== "(") {
+            return false;
+        }
+        const last = closing.get(end + 1);
+        if (last === undefined) {
+            return false;
+        }
+        skips.set(end, last + 1);
+        return true;
+    };
+    const isWord = (index) => /[\p{L}\p{M}\p{N}]/u.test(characters[index] ?? "");
     let result = "";
-    let skipping = false;
-    for (const character of text) {
-        if ("*_`~".includes(character)) {
+    let index = 0;
+    while (index < characters.length) {
+        const character = characters[index];
+        const next = skips.get(index);
+        if (next !== undefined) {
+            index = next;
             continue;
         }
-        else if (character === "]") {
-            skipping = true;
-        }
-        else if (character === "(" && skipping) {
-            continue;
-        }
-        else if (character === ")" && skipping) {
-            skipping = false;
-        }
-        else if (character === "[") {
-            continue;
-        }
-        else if (!skipping || character === " ") {
+        const dropped = "*`~".includes(character)
+            || (character === "_" && !(isWord(index - 1) && isWord(index + 1)))
+            || (character === "[" && isLink(index))
+            || (character === "!" && isLink(index + 1));
+        if (!dropped) {
             result += character;
         }
+        index += 1;
     }
     return trimSpaces(result);
+}
+/** Where each `[` and `(` is closed, found in one pass. */
+function closingBrackets(characters) {
+    const closing = new Map();
+    const open = { "]": [], ")": [] };
+    characters.forEach((character, index) => {
+        if (character === "[") {
+            open["]"].push(index);
+        }
+        else if (character === "(") {
+            open[")"].push(index);
+        }
+        else if (character === "]" || character === ")") {
+            const start = open[character].pop();
+            if (start !== undefined) {
+                closing.set(start, index);
+            }
+        }
+    });
+    return closing;
 }
 /** YAML front matter between `---` lines at the very start. Only simple `key: value` lines are read. */
 function frontMatter(text) {
@@ -150,8 +195,11 @@ class Slugs {
     used = new Map();
     make(text) {
         let slug = "";
-        for (const character of plain(text).toLowerCase()) {
-            if (/[\p{L}\p{N}_-]/u.test(character)) {
+        // One character at a time and in one normal form, as Swift does, so
+        // both give the same id. Vowel signs and accents stay with their letters.
+        const lowered = Array.from(plain(text), (character) => character.toLowerCase()).join("");
+        for (const character of lowered.normalize("NFC")) {
+            if (/[\p{L}\p{M}\p{N}_-]/u.test(character)) {
                 slug += character;
             }
             else if (character === " ") {
@@ -161,10 +209,14 @@ class Slugs {
         if (slug === "" || /^\p{N}/u.test(slug)) {
             slug = `section-${slug}`;
         }
-        const count = this.used.get(slug);
+        let count = this.used.get(slug);
         if (count !== undefined) {
+            // A heading of its own can already have the numbered id.
+            while (this.used.has(`${slug}-${count}`)) {
+                count += 1;
+            }
             this.used.set(slug, count + 1);
-            return `${slug}-${count}`;
+            slug = `${slug}-${count}`;
         }
         this.used.set(slug, 1);
         return slug;
@@ -643,8 +695,79 @@ const entities = {
     hellip: "…", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", laquo: "«",
     raquo: "»", deg: "°", times: "×", middot: "·", bull: "•", sect: "§", para: "¶",
 };
-/** Emphasis nested deeper than this is left as text. */
+/** Emphasis and links nested deeper than this are left as text. */
 const maxInlineDepth = 16;
+/**
+ * How far the searches for the end of a code span, link or emphasis may
+ * read, for each Unicode scalar of the text: every search pays for the
+ * scalars it passes, and together they may pass 256 times the text's length.
+ * Ordinary text uses a few times its length. Text made of openers that
+ * nothing closes would otherwise be read to its end once for each of them,
+ * so about 256 such openers at the start of a paragraph use it up, and more
+ * of them further in.
+ *
+ * The Swift package counts the same scalars, so the two run out at the same place.
+ */
+const stepsPerScalar = 256;
+/** What's left of what the searches in one text may read. Once it's used up, whatever is still unread is left as text. */
+class Budget {
+    left;
+    constructor(scalars) {
+        this.left = scalars * stepsPerScalar;
+    }
+    /**
+     * Pays for reading the scalars from `start` up to `end`, or returns
+     * false and gives up what's left when that's more than is left.
+     */
+    pay(start, end) {
+        if (start >= end) {
+            return true;
+        }
+        if (end - start > this.left) {
+            this.left = 0;
+            return false;
+        }
+        this.left -= end - start;
+        return true;
+    }
+}
+/**
+ * The XHTML written so far, and how many spaces it ends with. Asking a long
+ * string whether it ends with two spaces, once for every line break, made
+ * the runtime put the whole string together again each time.
+ */
+class Output {
+    pieces = [];
+    /** How many spaces the text ends with. */
+    spaces = 0;
+    add(piece) {
+        if (piece === "") {
+            return;
+        }
+        let end = piece.length;
+        while (end > 0 && piece.charCodeAt(end - 1) === 0x20) {
+            end -= 1;
+        }
+        this.spaces = end === 0 ? this.spaces + piece.length : piece.length - end;
+        this.pieces.push(piece);
+    }
+    /** Removes the spaces the text ends with. */
+    trimSpaces() {
+        while (this.spaces > 0) {
+            const last = this.pieces.pop();
+            if (last.length > this.spaces) {
+                this.pieces.push(last.slice(0, last.length - this.spaces));
+                this.spaces = 0;
+            }
+            else {
+                this.spaces -= last.length;
+            }
+        }
+    }
+    get text() {
+        return this.pieces.join("");
+    }
+}
 /** Renders Markdown's inline syntax as XHTML: emphasis, code, links, images, line breaks and escapes. */
 class Inline {
     resolveLink;
@@ -653,129 +776,139 @@ class Inline {
         this.resolveLink = resolveLink;
     }
     render(text) {
-        return this.renderCharacters([...text], 0);
+        const characters = [...text];
+        return this.renderCharacters(characters, 0, new Budget(characters.length));
     }
-    renderCharacters(text, depth) {
-        let html = "";
+    renderCharacters(text, depth, budget) {
+        const html = new Output();
         let index = 0;
         while (index < text.length) {
             const character = text[index];
             const next = text[index + 1];
             if (character === "\\") {
                 if (next === "\n") {
-                    html += "<br/>\n";
+                    html.add("<br/>\n");
                     index += 2;
                 }
                 else if (next !== undefined && /[\p{P}\p{S}]/u.test(next)) {
-                    html += escapeXhtml(next);
+                    html.add(escapeXhtml(next));
                     index += 2;
                 }
                 else {
-                    html += "\\";
+                    html.add("\\");
                     index += 1;
                 }
             }
             else if (character === "`") {
                 const run = runLength(text, index);
-                const close = findRun("`", run, text, index + run);
+                const close = findRun("`", run, text, index + run, budget);
                 if (close !== undefined) {
                     let code = text.slice(index + run, close).join("").replace(/\n/g, " ");
                     if ([...code].length > 2 && code.startsWith(" ") && code.endsWith(" ")) {
                         code = code.slice(1, -1);
                     }
-                    html += `<code>${escapeXhtml(code)}</code>`;
+                    html.add(`<code>${escapeXhtml(code)}</code>`);
                     index = close + run;
                 }
                 else {
-                    html += "`".repeat(run);
+                    html.add("`".repeat(run));
                     index += run;
                 }
             }
             else if (character === "!" && next === "[") {
-                const link = parseLink(text, index + 1);
+                const link = parseLink(text, index + 1, budget);
                 if (link) {
                     // A Markdown file is read on its own, so images it points
                     // at can't be loaded. Its description stands in.
                     const alt = text.slice(link.labelStart, link.labelEnd).join("");
                     if (alt) {
-                        html += `<span class="image">${escapeXhtml(alt)}</span>`;
+                        html.add(`<span class="image">${escapeXhtml(alt)}</span>`);
                     }
                     index = link.end;
                 }
                 else {
-                    html += "!";
+                    html.add("!");
                     index += 1;
                 }
             }
             else if (character === "[") {
-                const link = parseLink(text, index);
+                // A link inside a link inside a link, past `maxInlineDepth`, is
+                // left as text, since each one is rendered inside the last.
+                const link = depth < maxInlineDepth ? parseLink(text, index, budget) : undefined;
                 if (link) {
-                    const label = this.renderCharacters(text.slice(link.labelStart, link.labelEnd), depth + 1);
+                    const label = this.renderCharacters(text.slice(link.labelStart, link.labelEnd), depth + 1, budget);
                     const href = this.resolveLink(link.destination);
                     if (href !== null) {
                         const title = link.title === undefined ? "" : ` title="${escapeXhtml(link.title)}"`;
-                        html += `<a href="${escapeXhtml(href)}"${title}>${label}</a>`;
+                        html.add(`<a href="${escapeXhtml(href)}"${title}>${label}</a>`);
                     }
                     else {
-                        html += label;
+                        html.add(label);
                     }
                     index = link.end;
                 }
                 else {
-                    html += "[";
+                    html.add("[");
                     index += 1;
                 }
             }
             else if (character === "<") {
-                const close = text.indexOf(">", index);
-                const contents = close < 0 ? "" : text.slice(index + 1, close).join("");
-                const url = close < 0 ? undefined : autolink(contents);
+                // An autolink has no whitespace or `<` in it, so the search
+                // for its `>` stops at the first of those.
+                let close = index + 1;
+                while (close < text.length && !/[\s<>]/u.test(text[close])) {
+                    close += 1;
+                }
+                const closed = text[close] === ">";
+                const contents = closed ? text.slice(index + 1, close).join("") : "";
+                const url = closed ? autolink(contents) : undefined;
                 if (url !== undefined) {
                     const shown = escapeXhtml(contents);
                     const href = this.resolveLink(url);
-                    html += href !== null ? `<a href="${escapeXhtml(href)}">${shown}</a>` : shown;
+                    html.add(href !== null ? `<a href="${escapeXhtml(href)}">${shown}</a>` : shown);
                     index = close + 1;
                 }
                 else {
-                    html += "&lt;";
+                    html.add("&lt;");
                     index += 1;
                 }
             }
             else if (character === "*" || character === "_" || character === "~") {
                 const run = runLength(text, index);
-                const match = emphasis(text, index, run, depth);
+                const match = emphasis(text, index, run, depth, budget);
                 if (match) {
                     const [tag, length, close] = match;
-                    const inner = this.renderCharacters(text.slice(index + length, close), depth + 1);
-                    html += `<${tag}>${inner}</${tag}>`;
+                    const inner = this.renderCharacters(text.slice(index + length, close), depth + 1, budget);
+                    html.add(`<${tag}>${inner}</${tag}>`);
                     index = close + length;
                 }
                 else {
-                    html += character.repeat(run);
+                    html.add(character.repeat(run));
                     index += run;
                 }
             }
             else if (character === "&") {
                 const [decoded, length] = entity(text, index);
-                html += decoded;
+                html.add(decoded);
                 index += length;
             }
             else if (character === "\n") {
                 // Two trailing spaces make a hard break.
-                if (html.endsWith("  ")) {
-                    html = html.replace(/ +$/, "") + "<br/>\n";
+                if (html.spaces >= 2) {
+                    html.trimSpaces();
+                    html.add("<br/>\n");
                 }
                 else {
-                    html += "\n";
+                    html.add("\n");
                 }
                 index += 1;
             }
             else {
-                html += escapeXhtml(character);
+                html.add(escapeXhtml(character));
                 index += 1;
             }
         }
-        return html;
+        return html.text;
     }
 }
 function runLength(text, index) {
@@ -786,7 +919,7 @@ function runLength(text, index) {
     return end - index;
 }
 /** The tag, delimiter length and closing index for emphasis opening at `index`, or undefined when it doesn't open any. */
-function emphasis(text, index, run, depth) {
+function emphasis(text, index, run, depth, budget) {
     if (depth >= maxInlineDepth) {
         return undefined;
     }
@@ -801,7 +934,7 @@ function emphasis(text, index, run, depth) {
     }
     const candidates = character === "~" ? (run >= 2 ? [["del", 2]] : []) : run >= 2 ? [["strong", 2], ["em", 1]] : [["em", 1]];
     for (const [tag, length] of candidates) {
-        const close = closing(character, length, text, index + length);
+        const close = closing(character, length, text, index + length, budget);
         if (close !== undefined) {
             return [tag, length, close];
         }
@@ -809,13 +942,19 @@ function emphasis(text, index, run, depth) {
     return undefined;
 }
 /** The next run of exactly `length` delimiters that can close emphasis: it follows something other than whitespace. */
-function closing(character, length, text, start) {
+function closing(character, length, text, start, budget) {
     let index = start;
+    // What the search has paid for: everything before here.
+    let paid = start;
     while (index < text.length) {
+        if (!budget.pay(paid, index + 1)) {
+            return undefined;
+        }
+        paid = index + 1;
         if (text[index] === "`") {
             // Delimiters inside code spans don't count.
             const run = runLength(text, index);
-            index = (findRun("`", run, text, index + run) ?? index) + run;
+            index = (findRun("`", run, text, index + run, budget) ?? index) + run;
             continue;
         }
         if (text[index] !== character) {
@@ -831,11 +970,18 @@ function closing(character, length, text, start) {
         }
         index += run;
     }
+    budget.pay(paid, Math.min(index, text.length));
     return undefined;
 }
-function findRun(character, length, text, start) {
+function findRun(character, length, text, start, budget) {
     let index = start;
+    // What the search has paid for: everything before here.
+    let paid = start;
     while (index < text.length) {
+        if (!budget.pay(paid, index + 1)) {
+            return undefined;
+        }
+        paid = index + 1;
         if (text[index] === character) {
             const run = runLength(text, index);
             if (run === length) {
@@ -847,14 +993,21 @@ function findRun(character, length, text, start) {
             index += 1;
         }
     }
+    budget.pay(paid, Math.min(index, text.length));
     return undefined;
 }
 /** An inline link, `[label](destination "title")`, starting at the `[`. */
-function parseLink(text, start) {
+function parseLink(text, start, budget) {
     let depth = 0;
     let index = start;
     let labelEnd;
+    // What the search has paid for: everything before here.
+    let paid = start;
     while (index < text.length) {
+        if (!budget.pay(paid, index + 1)) {
+            return undefined;
+        }
+        paid = index + 1;
         const character = text[index];
         if (character === "\\") {
             index += 1;
@@ -871,10 +1024,11 @@ function parseLink(text, start) {
         }
         index += 1;
     }
+    budget.pay(paid, Math.min(index, text.length));
     if (labelEnd === undefined || text[labelEnd + 1] !== "(") {
         return undefined;
     }
-    const close = matchingParenthesis(text, labelEnd + 1);
+    const close = matchingParenthesis(text, labelEnd + 1, budget);
     if (close === undefined) {
         return undefined;
     }
@@ -893,10 +1047,16 @@ function parseLink(text, start) {
     }
     return { labelStart: start + 1, labelEnd, destination: inside, title, end: close + 1 };
 }
-function matchingParenthesis(text, open) {
+function matchingParenthesis(text, open, budget) {
     let depth = 0;
     let index = open;
+    // What the search has paid for: everything before here.
+    let paid = open;
     while (index < text.length) {
+        if (!budget.pay(paid, index + 1)) {
+            return undefined;
+        }
+        paid = index + 1;
         const character = text[index];
         if (character === "\\") {
             index += 1;
@@ -915,6 +1075,7 @@ function matchingParenthesis(text, open) {
         }
         index += 1;
     }
+    budget.pay(paid, Math.min(index, text.length));
     return undefined;
 }
 /** The URL of an autolink's contents, such as `https://example.com` or `someone@example.com`, or undefined when it isn't one. */
