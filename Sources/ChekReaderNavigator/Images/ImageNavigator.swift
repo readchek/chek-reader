@@ -268,7 +268,14 @@ final class ImageNavigator: ReaderNavigator {
         if let image = decoded[index] {
             return image
         }
-        return await (loading[index] ?? load(index)).value
+        let size = maxPixelSize
+        let image = await (loading[index] ?? load(index)).value
+        // Changing the size gives up on loads under way. Whoever was waiting
+        // for one gets the page at the new size.
+        if image == nil, size != maxPixelSize, !Task.isCancelled {
+            return await self.image(at: index)
+        }
+        return image
     }
 
     /// The page at `index` decoded to `maxPixelSize`, for zooming in past
@@ -293,6 +300,8 @@ final class ImageNavigator: ReaderNavigator {
                 }
                 image = await PageDecoder.decode(data, maxPixelSize: size, minimumWidth: width)
             }
+            // A load that was given up on may have been replaced already.
+            guard !Task.isCancelled else { return image }
             if let image {
                 self?.didDecode(image, at: index, size: size)
             } else {

@@ -73,7 +73,7 @@ final class WebNavigator: ReaderNavigator {
     /// The size pages are laid out at, for snapshots of pages off screen.
     @ObservationIgnored var viewportSize: CGSize = .zero {
         didSet {
-            if viewportSize != oldValue { snapshots.removeAll() }
+            if viewportSize != oldValue { forgetSnapshots() }
         }
     }
     /// Pictures of pages for the page turn, by page.
@@ -81,6 +81,9 @@ final class WebNavigator: ReaderNavigator {
     /// Snapshots being taken, so a page is only pictured once.
     @ObservationIgnored private var snapshotting: [BookPosition: Task<CGImage?, Never>] = [:]
     @ObservationIgnored private var lastSnapshot: Task<CGImage?, Never>?
+    /// Increases when pages change how they look, so a picture begun before
+    /// the change isn't kept.
+    @ObservationIgnored private var look = 0
     @ObservationIgnored let isRightToLeft: Bool
     #if os(iOS)
     /// The page's background, read from the latest picture of it.
@@ -208,7 +211,7 @@ final class WebNavigator: ReaderNavigator {
     func apply(_ preferences: ReaderPreferences) async {
         self.preferences = preferences
         pageTransition = preferences.pageTransition
-        snapshots.removeAll()
+        forgetSnapshots()
         generation += 1
         let current = generation
         let arguments = ReaderScript.preferenceArguments(preferences)
@@ -224,6 +227,8 @@ final class WebNavigator: ReaderNavigator {
             }
             guard slot.resource == resource else { continue }
             slot.state = state
+            // Pages pictured since the change began still had the old look.
+            forgetSnapshots()
             if slot.resource == resourceIndex {
                 report(slot)
             }
@@ -297,7 +302,11 @@ final class WebNavigator: ReaderNavigator {
     /// screen are pictured without moving to them.
     func snapshot(of position: BookPosition) async -> CGImage? {
         if let image = snapshots[position] { return image }
-        if let running = snapshotting[position] { return await running.value }
+        if let running = snapshotting[position] {
+            let look = look
+            let image = await running.value
+            return look == self.look ? image : await snapshot(of: position)
+        }
         // One at a time, since picturing a page moves a web page.
         let previous = lastSnapshot
         let task = Task { [weak self] () -> CGImage? in
@@ -307,7 +316,10 @@ final class WebNavigator: ReaderNavigator {
         }
         snapshotting[position] = task
         lastSnapshot = task
+        let look = look
         let image = await task.value
+        // Another task may be picturing the page as it looks now.
+        guard look == self.look else { return await snapshot(of: position) }
         snapshotting[position] = nil
         if let image {
             snapshots[position] = image
@@ -317,6 +329,12 @@ final class WebNavigator: ReaderNavigator {
             #endif
         }
         return image
+    }
+
+    private func forgetSnapshots() {
+        look += 1
+        snapshots.removeAll()
+        snapshotting.removeAll()
     }
 
     /// Pictures a page by moving a web page to it. A web view only draws

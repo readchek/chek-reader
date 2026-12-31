@@ -2,7 +2,9 @@ import ChekReaderCore
 import Testing
 
 private enum StubModule: ReaderFormatModule {
-    static let formats: [ReaderFormat] = [.fb2]
+    // A format of its own, since the registry is shared with other tests.
+    static let format = ReaderFormat(id: "stub", name: "Stub", mediaTypes: [], fileExtensions: [], product: "Stub")
+    static let formats: [ReaderFormat] = [format]
 }
 
 @Suite struct ReaderFormatsTests {
@@ -15,8 +17,8 @@ private enum StubModule: ReaderFormatModule {
 
     @Test func registeredFormatResolves() throws {
         ReaderFormats.register(StubModule.self)
-        #expect(ReaderFormats.isRegistered(.fb2))
-        #expect(try ObjectIdentifier(ReaderFormats.module(for: .fb2)) == ObjectIdentifier(StubModule.self))
+        #expect(ReaderFormats.isRegistered(StubModule.format))
+        #expect(try ObjectIdentifier(ReaderFormats.module(for: StubModule.format)) == ObjectIdentifier(StubModule.self))
     }
 
     @Test func everyFormatHasAnExtensionAndMediaType() {

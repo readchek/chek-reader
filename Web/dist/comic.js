@@ -17,15 +17,7 @@ const scrollKeep = 24;
 const reducesMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** What a screen reader calls a page, as the Swift package's pages are called. */
 const pageName = (index) => `Page ${index + 1}`;
-let styled = false;
-// Added as a constructed style sheet, which a content security policy
-// without 'unsafe-inline' still allows, where a <style> element isn't.
-function addStyles() {
-    if (styled)
-        return;
-    styled = true;
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(`
+const styles = `
 .chek-comic { overflow: hidden; outline: none; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; }
 .chek-comic[data-flow="scrolled"] { overflow-y: auto; overflow-x: hidden; touch-action: pan-x pan-y pinch-zoom; overscroll-behavior: contain; }
 .chek-comic-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; transform-origin: 0 0; }
@@ -44,8 +36,18 @@ function addStyles() {
 .chek-comic-stage > .chek-comic-edge { width: 100%; height: 100%; }
 .chek-comic-edge { user-select: text; -webkit-user-select: text; }
 .chek-comic-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 500 15px/1.4 system-ui, sans-serif; opacity: 0.6; pointer-events: none; }
-`);
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+`;
+let sheet;
+// Added as a constructed style sheet, which a content security policy
+// without 'unsafe-inline' still allows, where a <style> element isn't.
+function adoptStyles(root) {
+    if (!sheet) {
+        sheet = new CSSStyleSheet();
+        sheet.replaceSync(styles);
+    }
+    if (!root.adoptedStyleSheets.includes(sheet)) {
+        root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+    }
 }
 /**
  * A comic's pages in `element`, which needs a size of its own, such as the
@@ -93,7 +95,7 @@ export class ComicView {
         this.element = element;
         this.source = source;
         this.events = events;
-        addStyles();
+        adoptStyles(element.getRootNode());
         for (const edge of ["before", "after"]) {
             const content = ends[edge];
             if (!content)
@@ -410,8 +412,11 @@ export class ComicView {
             }
         }
         const behind = previousScreen(start, this.spreadsShown);
-        if (behind !== undefined)
-            this.load(behind).catch(() => { });
+        if (behind !== undefined) {
+            for (const page of screenPages(behind, this.source.count, this.spreadsShown)) {
+                this.load(page).catch(() => { });
+            }
+        }
         this.trim(start, keepBehind, keepAhead);
     }
     /** Shows what's before the first page or after the last, as a screen of its own. */
@@ -621,7 +626,7 @@ export class ComicView {
             if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey)
                 return;
             const target = event.target;
-            if (target?.closest("input, textarea, select, [contenteditable], [role=dialog], [role=slider]"))
+            if (target?.closest("input, textarea, select, [contenteditable], [role=dialog], [role=slider], [role=menu], [role=listbox]"))
                 return;
             // Space presses a focused button, such as an app's page turn button.
             if (event.key === " " && target?.closest("button, a"))
@@ -686,6 +691,7 @@ export class ComicView {
         let down;
         let lastTap = 0;
         let tapTimer;
+        signal.addEventListener("abort", () => clearTimeout(tapTimer));
         element.addEventListener("pointerdown", (event) => {
             if (event.button !== 0)
                 return;

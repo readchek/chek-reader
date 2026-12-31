@@ -465,6 +465,14 @@ export class BookView {
         })();
         // Later loads of the same resource wait on this one.
         target.ready = work.then(() => { });
+        // One that failed is let go of, so asking again starts over.
+        target.ready.catch(() => {
+            const at = this.slots.indexOf(target);
+            if (at >= 0) {
+                this.slots.splice(at, 1);
+                target.frame.remove();
+            }
+        });
         return work;
     }
     call(slot, method, args) {
@@ -656,7 +664,10 @@ export class BookView {
         };
         this.events.location?.(this.lastLocation);
     }
-    /** The deepest table of contents entry for a resource. */
+    /**
+     * The first table of contents entry for a resource, which names the
+     * chapter rather than a section inside it, or else the one before it.
+     */
     chapterOf(href) {
         let found;
         const visit = (items) => {
