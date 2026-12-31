@@ -27,6 +27,15 @@ public final class ReaderController {
     /// The current position. Observing it does not redraw views that only
     /// read ``state``.
     public private(set) var location: Locator?
+    /// The last place the reader turned or jumped to, or `nil` while the
+    /// page the publication opened on still shows.
+    ///
+    /// ``location`` also changes when a page is only laid out: as a book
+    /// opens, when the screen turns and when the text size changes. That
+    /// page holds the place it was opened at but starts before it, so an
+    /// app that saves it moves the reader back on every device. Save this
+    /// one instead.
+    public private(set) var turnedLocation: Locator?
     /// Fixed positions through the publication, worked out in the
     /// background once it opens. Until then, locations have no
     /// ``Locator/Locations/position`` or ``Locator/Locations/totalProgression``.
@@ -96,6 +105,7 @@ public final class ReaderController {
         navigator = nil
         self.source = source
         self.location = location
+        turnedLocation = nil
 
         let detected: ReaderFormat?
         do {
@@ -157,6 +167,9 @@ public final class ReaderController {
         if let location {
             self.location = located(location)
         }
+        if let turnedLocation {
+            self.turnedLocation = located(turnedLocation)
+        }
     }
 
     /// Ends the session.
@@ -183,6 +196,7 @@ public final class ReaderController {
         guard let navigator else {
             // No view is showing the publication yet, so it opens here when one appears.
             location = located(locator)
+            turnedLocation = location
             return true
         }
         return await navigator.go(to: locator)
@@ -263,6 +277,7 @@ public final class ReaderController {
               let locator = publication.locator(for: publication.readingOrder[target])
         else { return false }
         self.location = located(locator)
+        turnedLocation = self.location
         return true
     }
 
@@ -283,9 +298,13 @@ public final class ReaderController {
     }
 
     /// Records where a navigator moved to, unless its session is stale.
-    func navigator(session: Int, didMoveTo locator: Locator) {
+    /// `isTurn` is false when the page was only laid out, as when it opens.
+    func navigator(session: Int, didMoveTo locator: Locator, isTurn: Bool) {
         guard session == self.session, state == .ready else { return }
         let moved = located(locator)
+        if isTurn, moved != turnedLocation {
+            turnedLocation = moved
+        }
         guard moved != location else { return }
         location = moved
     }

@@ -21,6 +21,9 @@ final class PDFNavigator: NSObject, ReaderNavigator {
     private let session: Int
     /// Table of contents entries by 0-based page, for locator titles.
     private let titles: [(page: Int, title: String)]
+    /// Whether the page the PDF opens on is still being found. PDFKit shows
+    /// the first page before it can be told of another.
+    private var isStarting = true
 
     init(controller: ReaderController, publication: Publication) {
         self.controller = controller
@@ -72,6 +75,7 @@ final class PDFNavigator: NSObject, ReaderNavigator {
             return
         }
         guard let controller, controller.attach(self, session: session) else { return }
+        let start = controller.location
         view.document = document
         #if os(iOS)
         // PDFKit's own scroll views blur and tint the page under the
@@ -85,10 +89,11 @@ final class PDFNavigator: NSObject, ReaderNavigator {
         }
         hideEdgeEffects(in: self.view)
         #endif
-        if let location = controller.location {
-            _ = await go(to: location)
+        if let start {
+            _ = await go(to: start)
         }
         report()
+        isStarting = false
     }
 
     // MARK: - Navigation
@@ -162,7 +167,7 @@ final class PDFNavigator: NSObject, ReaderNavigator {
                 progression: Double(index) / Double(document.pageCount)
             )
         )
-        controller?.navigator(session: session, didMoveTo: locator)
+        controller?.navigator(session: session, didMoveTo: locator, isTurn: !isStarting)
     }
 }
 #endif

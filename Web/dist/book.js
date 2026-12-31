@@ -111,7 +111,11 @@ export class BookView {
     previous() {
         return this.enqueue(() => this.turn(-1));
     }
-    /** Goes to a place saved earlier, by its text when it has some, else its progression. */
+    /**
+     * Goes to a place saved earlier, by its text when it has some, else its
+     * progression. It's a place already kept, so where it lands isn't
+     * reported as `turned`.
+     */
     goTo(locator) {
         return this.enqueue(() => this.open(locator));
     }
@@ -126,7 +130,7 @@ export class BookView {
             const slot = await this.load(index);
             const state = (fragment ? await this.call(slot, "goToFragment", [fragment, this.generation]) : null)
                 ?? await this.call(slot, "goToPage", [0, this.generation]);
-            await this.show(slot, state);
+            await this.show(slot, state, true);
         });
     }
     /** The table of contents entry at a point through the whole book, from 0 to 1, such as for a slider's label. */
@@ -139,7 +143,7 @@ export class BookView {
         return this.enqueue(async () => {
             const { index, progression } = this.resourceAt(total);
             const slot = await this.load(index);
-            await this.show(slot, await this.call(slot, "goToProgression", [progression, this.generation]));
+            await this.show(slot, await this.call(slot, "goToProgression", [progression, this.generation]), true);
         });
     }
     setPreferences(preferences) {
@@ -211,7 +215,7 @@ export class BookView {
             state = await this.call(slot, "goToFragment", [fragments[0], this.generation]);
         }
         state ??= await this.call(slot, "goToProgression", [progression ?? 0, this.generation]);
-        await this.show(slot, state);
+        await this.show(slot, state, false);
     }
     /**
      * An end's element, which sits over the page and so takes the taps,
@@ -322,7 +326,7 @@ export class BookView {
         }
         const page = state.page + step;
         if (page >= 0 && page < state.pageCount) {
-            await this.show(slot, await this.call(slot, "goToPage", [page, this.generation]));
+            await this.show(slot, await this.call(slot, "goToPage", [page, this.generation]), true);
             return;
         }
         const index = slot.resource + step;
@@ -344,7 +348,7 @@ export class BookView {
         const next = await this.load(index);
         const method = step > 0 ? "goToPage" : "goToLastPage";
         const args = step > 0 ? [0, this.generation] : [this.generation];
-        await this.show(next, await this.call(next, method, args));
+        await this.show(next, await this.call(next, method, args), true);
     }
     /** The resource and progression within it at a point through the whole book. */
     resourceAt(total) {
@@ -356,7 +360,7 @@ export class BookView {
         const count = this.book.readingOrder[index]?.positions ?? 1;
         return { index, progression: Math.min(Math.max((position - (this.starts[index] ?? 0)) / count, 0), 1) };
     }
-    async show(slot, state) {
+    async show(slot, state, turned) {
         slot.state = state;
         // Any move to a page is a move off an end.
         if (this.edge) {
@@ -373,7 +377,7 @@ export class BookView {
             slot.frame.setAttribute("data-current", "");
             this.current = slot;
         }
-        await this.report(slot);
+        await this.report(slot, turned);
         this.preload(slot.resource);
     }
     preload(origin) {
@@ -614,7 +618,7 @@ export class BookView {
         }
     };
     // MARK: Locations
-    async report(slot) {
+    async report(slot, turned = false) {
         const state = slot.state;
         const item = this.book.readingOrder[slot.resource];
         if (!state || !item) {
@@ -644,6 +648,7 @@ export class BookView {
             resource: slot.resource,
             page: state.page,
             pageCount: state.pageCount,
+            turned,
             position: start + offset + 1,
             positionCount: this.positionCount,
             chapter,

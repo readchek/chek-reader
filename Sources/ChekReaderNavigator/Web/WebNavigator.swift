@@ -111,12 +111,16 @@ final class WebNavigator: ReaderNavigator {
         guard let controller, controller.attach(self, session: session),
               let location = controller.location ?? publication.startLocator
         else { return }
-        _ = await go(to: location)
+        _ = await go(to: location, isTurn: false)
     }
 
     // MARK: - Navigation
 
     func go(to locator: Locator) async -> Bool {
+        await go(to: locator, isTurn: true)
+    }
+
+    private func go(to locator: Locator, isTurn: Bool) async -> Bool {
         guard let index = publication.readingOrderIndex(of: locator) else { return false }
         generation += 1
         let current = generation
@@ -142,7 +146,7 @@ final class WebNavigator: ReaderNavigator {
             state = await call("chekReader.goToProgression(progression, generation)", ["progression": progression], in: slot)
         }
         guard let state, current == generation, slot.resource == index else { return false }
-        show(slot, state: state)
+        show(slot, state: state, isTurn: isTurn)
         return true
     }
 
@@ -403,10 +407,10 @@ final class WebNavigator: ReaderNavigator {
 
     /// Puts `slot` on screen, reports where the reader is, and starts
     /// loading the resources next to it.
-    private func show(_ slot: Slot, state: ScriptPageState) {
+    private func show(_ slot: Slot, state: ScriptPageState, isTurn: Bool = true) {
         slot.state = state
         resourceIndex = slot.resource
-        report(slot)
+        report(slot, isTurn: isTurn)
         pager?.stopContentScrolling()
 
         // The next resources first, since reading usually goes forward. One
@@ -428,14 +432,14 @@ final class WebNavigator: ReaderNavigator {
         }
     }
 
-    private func report(_ slot: Slot) {
+    private func report(_ slot: Slot, isTurn: Bool = false) {
         guard let state = slot.state, var locator = publication.locator(for: publication.readingOrder[slot.resource]) else {
             return
         }
         locator.locations.fragments = []
         locator.locations.progression = PagePosition(resource: slot.resource, page: state.page, pageCount: state.pageCount).progression
         locator.text = state.text
-        controller?.navigator(session: session, didMoveTo: locator)
+        controller?.navigator(session: session, didMoveTo: locator, isTurn: isTurn)
     }
 
     /// Whether `slot` has loaded and laid out `resource`, waiting for it if

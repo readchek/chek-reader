@@ -47,6 +47,14 @@ export interface BookLocation {
     /** The page within the resource, from 0, and how many it has. */
     page: number;
     pageCount: number;
+    /**
+     * Whether the reader turned or jumped to this page. It's false for the
+     * page the book opens on, the one `goTo` lands on, and one laid out
+     * again under the reader by a new size or preferences. Those hold the
+     * place they were opened at but start before it, so an app that saves
+     * them as a new place moves the reader back.
+     */
+    turned: boolean;
     /** The 1-based position, and how many the book has: fixed points that don't move with the text size. */
     position: number;
     positionCount: number;
@@ -216,7 +224,11 @@ export class BookView {
         return this.enqueue(() => this.turn(-1));
     }
 
-    /** Goes to a place saved earlier, by its text when it has some, else its progression. */
+    /**
+     * Goes to a place saved earlier, by its text when it has some, else its
+     * progression. It's a place already kept, so where it lands isn't
+     * reported as `turned`.
+     */
     goTo(locator: Locator): Promise<void> {
         return this.enqueue(() => this.open(locator));
     }
@@ -232,7 +244,7 @@ export class BookView {
             const slot = await this.load(index);
             const state = (fragment ? await this.call<PageState | null>(slot, "goToFragment", [fragment, this.generation]) : null)
                 ?? await this.call<PageState>(slot, "goToPage", [0, this.generation]);
-            await this.show(slot, state);
+            await this.show(slot, state, true);
         });
     }
 
@@ -247,7 +259,7 @@ export class BookView {
         return this.enqueue(async () => {
             const { index, progression } = this.resourceAt(total);
             const slot = await this.load(index);
-            await this.show(slot, await this.call<PageState>(slot, "goToProgression", [progression, this.generation]));
+            await this.show(slot, await this.call<PageState>(slot, "goToProgression", [progression, this.generation]), true);
         });
     }
 
@@ -324,7 +336,7 @@ export class BookView {
             state = await this.call<PageState | null>(slot, "goToFragment", [fragments[0], this.generation]);
         }
         state ??= await this.call<PageState>(slot, "goToProgression", [progression ?? 0, this.generation]);
-        await this.show(slot, state);
+        await this.show(slot, state, false);
     }
 
     /**
@@ -436,7 +448,7 @@ export class BookView {
         }
         const page = state.page + step;
         if (page >= 0 && page < state.pageCount) {
-            await this.show(slot, await this.call<PageState>(slot, "goToPage", [page, this.generation]));
+            await this.show(slot, await this.call<PageState>(slot, "goToPage", [page, this.generation]), true);
             return;
         }
         const index = slot.resource + step;
@@ -457,7 +469,7 @@ export class BookView {
         const next = await this.load(index);
         const method = step > 0 ? "goToPage" : "goToLastPage";
         const args = step > 0 ? [0, this.generation] : [this.generation];
-        await this.show(next, await this.call<PageState>(next, method, args));
+        await this.show(next, await this.call<PageState>(next, method, args), true);
     }
 
     /** The resource and progression within it at a point through the whole book. */
@@ -471,7 +483,7 @@ export class BookView {
         return { index, progression: Math.min(Math.max((position - (this.starts[index] ?? 0)) / count, 0), 1) };
     }
 
-    private async show(slot: Slot, state: PageState): Promise<void> {
+    private async show(slot: Slot, state: PageState, turned: boolean): Promise<void> {
         slot.state = state;
         // Any move to a page is a move off an end.
         if (this.edge) {
@@ -488,7 +500,7 @@ export class BookView {
             slot.frame.setAttribute("data-current", "");
             this.current = slot;
         }
-        await this.report(slot);
+        await this.report(slot, turned);
         this.preload(slot.resource);
     }
 
@@ -739,7 +751,7 @@ export class BookView {
 
     // MARK: Locations
 
-    private async report(slot: Slot): Promise<void> {
+    private async report(slot: Slot, turned = false): Promise<void> {
         const state = slot.state;
         const item = this.book.readingOrder[slot.resource];
         if (!state || !item) {
@@ -769,6 +781,7 @@ export class BookView {
             resource: slot.resource,
             page: state.page,
             pageCount: state.pageCount,
+            turned,
             position: start + offset + 1,
             positionCount: this.positionCount,
             chapter,
