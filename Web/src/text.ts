@@ -5,10 +5,8 @@
 // same on every platform.
 
 import { renderMarkdown } from "./markdown.js";
-import { MemoryBook, type TextDocument } from "./memory.js";
+import { MemoryBook } from "./memory.js";
 import type { BookMetadata, TocItem } from "./publication.js";
-
-export type { TextDocument } from "./memory.js";
 
 const stylesPath = "styles/text.css";
 
@@ -29,10 +27,21 @@ p.plain { margin: 0 0 0.75em; }
 /** The characters in a part, when plain text has no chapter headings. */
 const partLength = 50_000;
 
+/** A converted document: its path and XHTML. */
+export interface TextDocument {
+    href: string;
+    xhtml: string;
+}
+
 /** Plain text or Markdown, opened as a publication of XHTML documents. */
 export class TextBook extends MemoryBook {
     private constructor(metadata: BookMetadata, documents: TextDocument[], toc: TocItem[]) {
-        super(metadata, documents, toc, new Map([[stylesPath, new Blob([styles], { type: "text/css" })]]));
+        super(
+            metadata,
+            documents.map(({ href, xhtml }) => ({ href, content: xhtml })),
+            toc,
+            new Map([[stylesPath, new Blob([styles], { type: "text/css" })]]),
+        );
     }
 
     /**
@@ -85,7 +94,7 @@ export function decodeText(bytes: ArrayBuffer): string {
 const windows1252High =
     "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F\u0090‘’“”•–—˜™š›œ\u009DžŸ";
 
-function decodeWindows1252(bytes: Uint8Array): string {
+export function decodeWindows1252(bytes: Uint8Array): string {
     let text = "";
     for (let start = 0; start < bytes.length; start += 8192) {
         const chunk = Array.from(bytes.subarray(start, start + 8192), (byte) =>

@@ -237,7 +237,7 @@ npm test                                                    # compiles, then tes
 
 ## Chek Reader for the web
 
-`@readchek/reader` is the reader for web apps, in `Web/`. It reads comics, EPUB books, FictionBook, plain text, Markdown and PDF. `ComicView` shows a comic's pages in an element you give it, one page or a spread at a time, left to right or right to left, or as one scrolling column for webtoons. It saves positions as the same `Locator` JSON as the Swift package, so a place saved in a browser opens on iPhone. Apps draw their own controls and fetch the pages.
+`@readchek/reader` is the reader for web apps, in `Web/`. It reads comics, EPUB, MOBI and AZW3 books, FictionBook, plain text, Markdown and PDF. `ComicView` shows a comic's pages in an element you give it, one page or a spread at a time, left to right or right to left, or as one scrolling column for webtoons. It saves positions as the same `Locator` JSON as the Swift package, so a place saved in a browser opens on iPhone. Apps draw their own controls and fetch the pages.
 
 ```ts
 import { ComicView } from "@readchek/reader"
@@ -279,7 +279,7 @@ const view = new ComicView(element, pages, {
 
 With `flow: "automatic"`, `ComicView` reads a comic as one scrolling column when its first pages look like a strip, and `looksLikeStrip(sizes)` is the same test for apps that decide before opening.
 
-Plain text and Markdown open with `TextBook.plainText(file, fileName)` and `TextBook.markdown(file, fileName)`, which convert them to XHTML chapters exactly as the Swift package does, and read in `BookView` like any EPUB. So do FictionBooks, plain or zipped, opened with `FictionBook.open(file)`.
+Plain text and Markdown open with `TextBook.plainText(file, fileName)` and `TextBook.markdown(file, fileName)`, which convert them to XHTML chapters exactly as the Swift package does, and read in `BookView` like any EPUB. So do FictionBooks, plain or zipped, opened with `FictionBook.open(file)`, and DRM-free MOBI and AZW3 books, opened with `KindleBook.open(file)`.
 
 PDFs open from a separate entry, `@readchek/reader/pdf`, which uses [pdf.js](https://github.com/mozilla/pdf.js) (Apache-2.0). Install `pdfjs-dist` at the version in this package's `peerDependencies` to use it. Apps that never import it don't need pdf.js. `PdfDocument` draws each page with pdf.js and reads in `ComicView`, with the Swift package's PDF locators. Serve pdf.js's worker from your app's origin, and its `cmaps` and `standard_fonts` folders for PDFs that don't embed their fonts:
 

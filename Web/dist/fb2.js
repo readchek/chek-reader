@@ -97,7 +97,7 @@ export function convertFictionBook(root) {
     const pictureFor = new Map(pictures.map(({ id, href }) => [id, href]));
     const documents = plans.map(({ file, title, nodes, depth }) => ({
         href: `text/${file}`,
-        xhtml: xhtmlDocument(title, metadata.language ?? undefined, nodes.map((node) => render(node, depth, { file, documentFor, pictureFor })).join(""), stylesPath),
+        content: xhtmlDocument(title, metadata.language ?? undefined, nodes.map((node) => render(node, depth, { file, documentFor, pictureFor })).join(""), stylesPath),
     }));
     return { metadata, documents, toc: plans.flatMap(({ toc }) => toc), pictures };
 }

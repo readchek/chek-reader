@@ -23,8 +23,11 @@ import { crc32, deflateRawSync } from "node:zlib";
 import { resolveHref } from "../dist/href.js";
 import { comicPageIndex, pdfPageIndex } from "../dist/locator.js";
 import { markdownHtml } from "../dist/markdown.js";
+import { DrmError } from "../dist/epub.js";
+import { KindleBook, MobiError } from "../dist/mobi.js";
 import { TextBook, decodeText } from "../dist/text.js";
 import { ZipArchive, ZipError } from "../dist/zip.js";
+import { book as mobiBook, joint, kf8, mobi6, packedBook, palmDocBook } from "./mobi-fixture.mjs";
 
 const iterations = Number(process.env.CHEK_READER_FUZZ_ITERATIONS) || 150;
 const defaultSeed = 0x00c4e6b00c5eed01n;
@@ -252,17 +255,8 @@ const markdown = [
     "", "# Second Part", "", "Back to [first](#first). **Strong _nested_ ~~gone~~**  ", "break\\", "[^1]: note",
 ].join("\n");
 
-/** What every converted book must hold, whatever it was made from. */
-async function checkBook(opened) {
-    assert.ok(opened.readingOrder.length >= 1);
-    assert.ok(Number.isInteger(opened.positionCount) && opened.positionCount >= opened.readingOrder.length);
-    for (const [index, item] of opened.readingOrder.entries()) {
-        assert.equal(opened.indexOf(item.href), index);
-        const xhtml = await (await opened.resource(item.href)).text();
-        assert.ok(xhtml.startsWith("<?xml") && xhtml.trimEnd().endsWith("</html>"), `${item.href} isn't a whole document`);
-        // XML can't hold these, so one that got through would leave the chapter unreadable.
-        assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/.test(xhtml), `${item.href} has a control character`);
-    }
+/** Every contents entry names something the book holds. */
+function checkContents(opened) {
     const walk = (items, depth) => {
         assert.ok(depth < 64, "the contents nest without end");
         for (const item of items) {
@@ -274,6 +268,20 @@ async function checkBook(opened) {
     walk(opened.toc, 0);
 }
 
+/** What every converted book must hold, whatever it was made from. */
+async function checkBook(opened) {
+    assert.ok(opened.readingOrder.length >= 1);
+    assert.ok(Number.isInteger(opened.positionCount) && opened.positionCount >= opened.readingOrder.length);
+    for (const [index, item] of opened.readingOrder.entries()) {
+        assert.equal(opened.indexOf(item.href), index);
+        const xhtml = await (await opened.resource(item.href)).text();
+        assert.ok(xhtml.startsWith("<?xml") && xhtml.trimEnd().endsWith("</html>"), `${item.href} isn't a whole document`);
+        // XML can't hold these, so one that got through would leave the chapter unreadable.
+        assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/.test(xhtml), `${item.href} has a control character`);
+    }
+    checkContents(opened);
+}
+
 test("damaged plain text always opens", { timeout: 300_000 }, async () => {
     const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(plain, "utf16le")]);
     const count = await run("text", { utf8: Buffer.from(plain), utf16 }, async (data) => {
@@ -281,6 +289,35 @@ test("damaged plain text always opens", { timeout: 300_000 }, async () => {
         await checkBook(await TextBook.plainText(new Blob([data]), "book.txt"));
     });
     assert.equal(count, iterations * 2);
+});
+
+test("damaged MOBI and AZW3 books open or fail with MobiError", { timeout: 300_000 }, async () => {
+    const [older, newer] = [mobi6(), kf8()];
+    const seeds = {
+        mobi6: mobiBook(older.text, older),
+        palmdoc: palmDocBook(),
+        huffcdic: packedBook(),
+        kf8: mobiBook(newer.text, newer),
+        joint: joint(older, newer),
+    };
+    let opens = 0;
+    const count = await run("mobi", seeds, async (data) => {
+        let opened;
+        try {
+            opened = await KindleBook.open(new Blob([data]));
+        } catch (error) {
+            assert.ok(error instanceof MobiError || error instanceof DrmError, `opening threw ${error?.stack}`);
+            return;
+        }
+        opens += 1;
+        checkContents(opened);
+        for (const item of opened.readingOrder) {
+            assert.ok(item.positions >= 1);
+            await opened.resource(item.href);
+        }
+    });
+    assert.equal(count, iterations * 5);
+    assert.ok(replay || opens > 0);
 });
 
 test("damaged Markdown always opens", { timeout: 300_000 }, async () => {

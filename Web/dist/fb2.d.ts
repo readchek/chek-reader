@@ -1,4 +1,4 @@
-import { MemoryBook, type TextDocument } from "./memory.js";
+import { MemoryBook, type MemoryDocument } from "./memory.js";
 import type { BookMetadata, TocItem } from "./publication.js";
 import { type MarkupNode } from "./xml.js";
 /** The file isn't a FictionBook the reader can open. */
@@ -18,7 +18,7 @@ interface Picture {
 /** Converts a FictionBook's tree to the documents and pictures it reads as. */
 export declare function convertFictionBook(root: MarkupNode): {
     metadata: BookMetadata;
-    documents: TextDocument[];
+    documents: MemoryDocument[];
     toc: TocItem[];
     pictures: Picture[];
 };

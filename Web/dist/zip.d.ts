@@ -25,3 +25,5 @@ export declare class ZipArchive {
     read(path: string, type?: string): Promise<Blob>;
     text(path: string): Promise<string>;
 }
+/** Inflates zlib data, such as an embedded font's, that should come to `size` bytes. */
+export declare function inflateZlib(data: Uint8Array, size: number): Promise<Uint8Array>;

@@ -132,6 +132,20 @@ import Testing
         #expect(toc.first?.children.map(\.href) == ["text/part0001.xhtml#p2"])
     }
 
+    /// Covers are often an SVG image around the picture, shown with `<img>`.
+    /// Images shown that way can't load other files.
+    @Test func embedsImagesInSVGFlows() async throws {
+        var book = Self.book()
+        let svg = #"<svg xmlns="http://www.w3.org/2000/svg"><image href="kindle:embed:0001?mime=image/jpeg"/></svg>"#
+        let length = book.fixture.text.count
+        book.fixture.text += Array(svg.utf8)
+        book.fixture.fdst = MOBIFixture.fdst(starts: [0, length - Self.css.utf8.count, length], textLength: book.fixture.text.count)
+        let publication = try await open(book.fixture.data())
+        let image = Data(Self.jpeg).base64EncodedString()
+        #expect(try await text(publication, "images/flow0002.svg")
+            == #"<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/jpeg;base64,\#(image)"/></svg>"#)
+    }
+
     @Test func reportsUnresolvableReferences() async throws {
         var book = Self.book()
         // Point the image at a resource the book doesn't have.

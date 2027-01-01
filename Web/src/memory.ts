@@ -5,10 +5,13 @@ import type { BookMetadata, Publication, ReadingOrderItem, TocItem } from "./pub
 
 export const xhtmlType = "application/xhtml+xml";
 
-/** A converted document: its path and XHTML. */
-export interface TextDocument {
+/** A document for the reading order. It's XHTML unless it has another type. */
+export interface MemoryDocument {
     href: string;
-    xhtml: string;
+    content: string | Uint8Array<ArrayBuffer>;
+    type?: string;
+    /** Whether it's a fixed-layout page rather than reflowable text. */
+    fixed?: boolean;
 }
 
 /** A publication of converted documents and the resources they show, by path. */
@@ -17,15 +20,15 @@ export class MemoryBook implements Publication {
 
     protected constructor(
         readonly metadata: BookMetadata,
-        documents: TextDocument[],
+        documents: MemoryDocument[],
         readonly toc: TocItem[],
         private readonly resources: Map<string, Blob>,
     ) {
         const encoder = new TextEncoder();
-        this.readingOrder = documents.map(({ href, xhtml }) => {
-            const bytes = encoder.encode(xhtml);
-            this.resources.set(href, new Blob([bytes], { type: xhtmlType }));
-            return { href, type: xhtmlType, fixed: false, positions: Math.max(1, Math.ceil(bytes.length / 1024)) };
+        this.readingOrder = documents.map(({ href, content, type = xhtmlType, fixed = false }) => {
+            const bytes = typeof content === "string" ? encoder.encode(content) : content;
+            this.resources.set(href, new Blob([bytes], { type }));
+            return { href, type, fixed, positions: fixed ? 1 : Math.max(1, Math.ceil(bytes.length / 1024)) };
         });
     }
 

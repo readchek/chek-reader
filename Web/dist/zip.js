@@ -114,34 +114,43 @@ export class ZipArchive {
         if (entry.method !== 8) {
             throw new ZipError(`${path} uses a compression method the reader can't read.`);
         }
-        const stream = data.stream().pipeThrough(new DecompressionStream("deflate-raw"));
-        const chunks = [];
-        let total = 0;
-        const reader = stream.getReader();
-        for (;;) {
-            let chunk;
-            try {
-                chunk = await reader.read();
-            }
-            catch {
-                // Damaged or cut-short data: the stream fails with the
-                // runtime's own error, which says nothing about the entry.
-                throw new ZipError(`The archive's entry ${path} is damaged and can't be inflated.`);
-            }
-            if (chunk.done) {
-                break;
-            }
-            total += chunk.value.byteLength;
-            // The directory's size can lie; the inflated bytes can't.
-            if (total > this.limits.entrySize) {
-                await reader.cancel().catch(() => undefined);
-                throw new ZipError(`${path} inflates past the limit of ${this.limits.entrySize} bytes.`);
-            }
-            chunks.push(chunk.value);
-        }
+        const chunks = await inflate(data, "deflate-raw", this.limits.entrySize, `The archive's entry ${path}`);
         return new Blob(chunks, { type });
     }
     async text(path) {
         return (await this.read(path)).text();
     }
+}
+/** Inflates `data`, stopping as soon as it passes `limit`. `name` is what it is, for errors. */
+async function inflate(data, format, limit, name) {
+    const chunks = [];
+    let total = 0;
+    const reader = data.stream().pipeThrough(new DecompressionStream(format)).getReader();
+    for (;;) {
+        let chunk;
+        try {
+            chunk = await reader.read();
+        }
+        catch {
+            // Damaged or cut-short data: the stream fails with the
+            // runtime's own error, which says nothing about what it was.
+            throw new ZipError(`${name} is damaged and can't be inflated.`);
+        }
+        if (chunk.done) {
+            return chunks;
+        }
+        total += chunk.value.byteLength;
+        // The size a file gives can lie; the inflated bytes can't.
+        if (total > limit) {
+            await reader.cancel().catch(() => undefined);
+            throw new ZipError(`${name} inflates past the limit of ${limit} bytes.`);
+        }
+        chunks.push(chunk.value);
+    }
+}
+/** Inflates zlib data, such as an embedded font's, that should come to `size` bytes. */
+export async function inflateZlib(data, size) {
+    const blob = new Blob([data]);
+    const chunks = await inflate(blob, "deflate", size, "The data");
+    return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }

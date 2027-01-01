@@ -8,6 +8,7 @@ export { ComicView, } from "./comic.js";
 export { pictureSize } from "./image.js";
 export { DrmError, Epub, EpubError } from "./epub.js";
 export { FictionBook, FictionBookError } from "./fb2.js";
+export { KindleBook, MobiError } from "./mobi.js";
 export { TextBook } from "./text.js";
 export { XmlError } from "./xml.js";
 export { BookView, } from "./book.js";
