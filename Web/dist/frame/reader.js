@@ -281,8 +281,21 @@ const ChekReader = (() => {
     // MARK: Text anchors
     /** How much text on each side of a position identifies it. */
     const anchorLength = 32;
+    // Every page turn asks for the text on the page, and walking a long
+    // chapter takes longer than turning it, so the walk is kept until the
+    // document changes.
+    let indexed = null;
+    const changes = new MutationObserver(() => (indexed = null));
+    changes.observe(document, { childList: true, characterData: true, subtree: true });
     /** The visible text of the document as one string, with each text node's start. */
     function textIndex() {
+        // A change made in this same turn of the event loop hasn't been delivered yet.
+        if (changes.takeRecords().length > 0) {
+            indexed = null;
+        }
+        return (indexed ??= readText());
+    }
+    function readText() {
         const nodes = [];
         let text = "";
         const walker = document.createTreeWalker(document.body ?? root(), NodeFilter.SHOW_TEXT, {
@@ -310,45 +323,107 @@ const ChekReader = (() => {
         if (nodes.length === 0) {
             return null;
         }
-        // The first text node, and the first character in it, that's on this page.
-        for (const { node, start } of nodes) {
-            const length = node.nodeValue?.length ?? 0;
-            if (length === 0 || !node.nodeValue?.trim()) {
-                continue;
+        // Text almost always runs forward from page to page, so where this
+        // page's begins is found by halving.
+        let low = 0;
+        let high = nodes.length;
+        while (low < high) {
+            const middle = (low + high) >> 1;
+            // Nodes that show nothing don't say which way to go, so ask the next that does.
+            let asked = middle;
+            let last = -1;
+            while (asked < high && (last = lastPageOf(nodes[asked].node)) < 0) {
+                asked += 1;
             }
-            const range = document.createRange();
-            range.selectNodeContents(node);
-            const rects = Array.from(range.getClientRects());
-            if (!rects.some((rect) => rect.width > 0 && pageOf(rect) >= page)) {
-                continue;
+            if (last >= page || asked === high) {
+                high = middle;
             }
-            // Binary search for the first character on this page or later.
-            let low = 0;
-            let high = length - 1;
-            while (low < high) {
-                const middle = (low + high) >> 1;
-                range.setStart(node, middle);
-                range.setEnd(node, middle + 1);
-                const rect = range.getClientRects()[0];
-                if (rect && pageOf(rect) >= page) {
-                    high = middle;
-                }
-                else {
-                    low = middle + 1;
-                }
+            else {
+                low = asked + 1;
             }
-            let offset = start + low;
-            // Start at a word, not in the middle of one.
-            while (offset < text.length && /\s/.test(text[offset] ?? "")) {
-                offset += 1;
-            }
-            return {
-                before: normalized(text.slice(Math.max(0, offset - anchorLength), offset)),
-                highlight: normalized(text.slice(offset, offset + anchorLength)),
-                after: normalized(text.slice(offset + anchorLength, offset + 2 * anchorLength)),
-            };
         }
-        return null;
+        /** Where text on this page starts in the nodes from `from` up to `to`, or if `later`, text on any page after it. */
+        const search = (from, to, later = false) => {
+            for (let index = from; index < to; index += 1) {
+                const { node, start } = nodes[index];
+                if (lastPageOf(node) < page) {
+                    continue;
+                }
+                const character = firstCharacter(node);
+                if (later || character.page === page) {
+                    return start + character.index;
+                }
+            }
+            return undefined;
+        };
+        // Columns in a table and boxes set to one side run back and forth,
+        // so look a little before it too. Text placed far from its turn can
+        // mislead the halving: then every node is looked at.
+        const found = search(Math.max(0, low - 50), Math.min(nodes.length, low + 50))
+            ?? search(0, nodes.length)
+            ?? search(0, nodes.length, true);
+        if (found === undefined) {
+            return null;
+        }
+        let offset = found;
+        // Start at a word, not in the middle of one.
+        while (offset < text.length && /\s/.test(text[offset] ?? "")) {
+            offset += 1;
+        }
+        return {
+            before: normalized(text.slice(Math.max(0, offset - anchorLength), offset)),
+            highlight: normalized(text.slice(offset, offset + anchorLength)),
+            after: normalized(text.slice(offset + anchorLength, offset + 2 * anchorLength)),
+        };
+    }
+    /** The last page a text node reaches, or -1 when it shows nothing. */
+    function lastPageOf(node) {
+        if (!node.nodeValue?.trim()) {
+            return -1;
+        }
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        let last = -1;
+        for (const rect of range.getClientRects()) {
+            if (rect.width > 0) {
+                last = Math.max(last, pageOf(rect));
+            }
+        }
+        return last;
+    }
+    /** The first character of a text node that's on this page or later, and its page. */
+    function firstCharacter(node) {
+        const range = document.createRange();
+        const pageAt = (index) => {
+            range.setStart(node, index);
+            range.setEnd(node, index + 1);
+            const rect = range.getClientRects()[0];
+            return rect && pageOf(rect);
+        };
+        let low = 0;
+        let high = (node.nodeValue?.length ?? 1) - 1;
+        while (low < high) {
+            const middle = (low + high) >> 1;
+            const at = pageAt(middle);
+            if (at !== undefined && at >= page) {
+                high = middle;
+            }
+            else {
+                low = middle + 1;
+            }
+        }
+        return { index: low, page: pageAt(low) };
+    }
+    /** Where the character at `index` of `normalized(text)` is in `text` itself. */
+    function rawOffset(text, index) {
+        let dropped = 0;
+        for (const run of text.matchAll(/\s{2,}/g)) {
+            if (run.index - dropped >= index) {
+                break;
+            }
+            dropped += run[0].length - 1;
+        }
+        return index + dropped;
     }
     /** Every index of `target` in `text`, up to a bound. */
     function occurrences(text, target) {
@@ -365,22 +440,7 @@ const ChekReader = (() => {
      */
     function goToText(highlight, before, generation, near) {
         const { text, nodes } = textIndex();
-        // Search normalized text, keeping a map back to raw offsets.
-        let flat = "";
-        const raw = [];
-        for (let index = 0; index < text.length; index += 1) {
-            const character = text[index] ?? "";
-            if (/\s/.test(character)) {
-                if (flat.endsWith(" ")) {
-                    continue;
-                }
-                flat += " ";
-            }
-            else {
-                flat += character;
-            }
-            raw.push(index);
-        }
+        const flat = normalized(text);
         const target = normalized(highlight);
         if (!target.trim()) {
             return null;
@@ -394,7 +454,7 @@ const ChekReader = (() => {
         // Repeated text, such as a refrain, matches in several places.
         const goal = near !== undefined && Number.isFinite(near) && near >= 0 ? Math.min(near, 1) * flat.length : 0;
         const found = candidates.reduce((best, index) => Math.abs(index - goal) < Math.abs(best - goal) ? index : best);
-        const offset = raw[found] ?? 0;
+        const offset = rawOffset(text, found);
         const entry = [...nodes].reverse().find(({ start }) => start <= offset);
         if (!entry) {
             return null;
