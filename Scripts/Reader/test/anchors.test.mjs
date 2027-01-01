@@ -110,3 +110,52 @@ test("applies fonts, line height and margins, keeping the same text on screen", 
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).paddingLeft), "20px");
     await page.close();
 });
+
+test("the place kept is on the page, when text set elsewhere comes before it", async () => {
+    const page = await open();
+    const places = await page.evaluate((options) => {
+        // A note set pages on from its turn in the text.
+        document.body.insertAdjacentHTML("afterbegin", `<p style="position: absolute; left: 2000px; top: 40px">aside</p>`);
+        chekReader.relayout(options.generation);
+        return [1, 3, 8].map((target) => {
+            chekReader.goToPage(target, 1);
+            const { highlight, before } = chekReader.locate();
+            return [target, chekReader.goToText(highlight, before, 1).page];
+        });
+    }, options);
+    for (const [target, found] of places) {
+        assert.equal(found, target);
+    }
+    await page.close();
+});
+
+test("text added to the page after a place was kept is found", async () => {
+    const page = await open();
+    const found = await page.evaluate(() => {
+        chekReader.locate();
+        document.body.insertAdjacentHTML("beforeend", "<p>latecomer</p>");
+        return chekReader.goToText("latecomer", "", 1) !== null;
+    });
+    assert.ok(found);
+    await page.close();
+});
+
+test("finding a place takes time that grows with the chapter, not with its square", async () => {
+    const page = await open();
+    const growth = await page.evaluate(() => {
+        const time = (repeats) => {
+            document.body.innerHTML = `<p>${"a few plain words of text ".repeat(repeats)}</p><p>here</p>`;
+            const times = [1, 2, 3].map(() => {
+                const from = performance.now();
+                chekReader.goToText("here", "", 1);
+                return performance.now() - from;
+            });
+            return Math.min(...times);
+        };
+        time(1000);
+        return time(24000) / Math.max(time(3000), 1);
+    });
+    // Eight times the text: about 8 when it grows with the text, 64 with its square.
+    assert.ok(growth < 30, `8 times the text took ${growth} times as long`);
+    await page.close();
+});
