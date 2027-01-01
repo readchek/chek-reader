@@ -29,4 +29,4 @@ export {
     BookView,
 } from "./book.js";
 export { type BookPreferences, defaultBookPreferences } from "./preferences.js";
-export { ZipError } from "./zip.js";
+export { type ByteSource, ZipError } from "./zip.js";

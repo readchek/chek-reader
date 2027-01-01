@@ -23,6 +23,7 @@ export class Epub {
         this.toc = toc;
         this.types = types;
     }
+    /** Opens a book from its file, which may still be on its way: only the parts being read are asked for. */
     static async open(file, limits) {
         const archive = await ZipArchive.open(file, limits);
         const xml = async (path) => {

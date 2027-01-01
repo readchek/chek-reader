@@ -4,7 +4,7 @@
 
 import { resolveHref } from "./href.js";
 import type { BookMetadata, Publication, ReadingOrderItem, TocItem } from "./publication.js";
-import { type ZipLimits, ZipArchive } from "./zip.js";
+import { type ByteSource, type ZipLimits, ZipArchive } from "./zip.js";
 
 /** The publication is protected by DRM, which the reader doesn't decrypt. */
 export class DrmError extends Error {}
@@ -22,7 +22,8 @@ export class Epub implements Publication {
         private readonly types: Map<string, string>,
     ) {}
 
-    static async open(file: Blob, limits?: ZipLimits): Promise<Epub> {
+    /** Opens a book from its file, which may still be on its way: only the parts being read are asked for. */
+    static async open(file: Blob | ByteSource, limits?: ZipLimits): Promise<Epub> {
         const archive = await ZipArchive.open(file, limits);
         const xml = async (path: string) => {
             const document = new DOMParser().parseFromString(await archive.text(path), "application/xml");

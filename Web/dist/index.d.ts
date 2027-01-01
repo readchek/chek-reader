@@ -10,4 +10,4 @@ export { TextBook } from "./text.js";
 export { XmlError } from "./xml.js";
 export { type BookEvents, type BookLocation, type BookOptions, BookView, } from "./book.js";
 export { type BookPreferences, defaultBookPreferences } from "./preferences.js";
-export { ZipError } from "./zip.js";
+export { type ByteSource, ZipError } from "./zip.js";

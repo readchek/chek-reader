@@ -75,6 +75,34 @@ test("a ZIP's stored and deflated entries read back", async () => {
     assert.equal(await archive.text("OEBPS/content.opf"), "<package>".repeat(50));
 });
 
+test("an archive that's still on its way is read a part at a time", async () => {
+    const filler = Array.from({ length: 20_000 }, (_, index) => `${index * 7919} `).join("");
+    const file = zip([["first", "1", false], ["filler", filler, false], ["chapter.xhtml", "<p>Text</p>".repeat(90), true], ["more", filler, false]]);
+    const reads = [];
+    const archive = await ZipArchive.open({
+        size: file.size,
+        read: async (start, end) => {
+            reads.push(end - start);
+            return file.slice(start, end);
+        },
+    });
+    assert.equal(await archive.text("chapter.xhtml"), "<p>Text</p>".repeat(90));
+    assert.equal(await archive.text("first"), "1");
+    // The end of the file, then each entry in one read.
+    assert.equal(reads.length, 3);
+    assert.ok(reads[0] <= 22 + 0xffff && reads[1] < 400 && reads[2] < 400, `${reads}`);
+});
+
+test("an entry whose own header is longer than the directory's still reads", async () => {
+    const whole = Buffer.from(await zip([["a", "the text", false], ["b", "after", false]]).arrayBuffer());
+    // 300 bytes of extra field that only the local header has.
+    const grown = Buffer.concat([whole.subarray(0, 31), Buffer.alloc(300), whole.subarray(31)]);
+    grown.writeUInt16LE(300, 28);
+    grown.writeUInt32LE(whole.readUInt32LE(whole.length - 6) + 300, grown.length - 6);
+    const archive = await ZipArchive.open(new Blob([grown]));
+    assert.equal(await archive.text("a"), "the text");
+});
+
 test("a ZIP over the limits is refused", async () => {
     const files = [["a", "1", false], ["b", "2", false]];
     await assert.rejects(ZipArchive.open(zip(files), { entries: 1, entrySize: 100 }), ZipError);

@@ -1,3 +1,13 @@
+/**
+ * Where a file's bytes come from: a Blob, or something of the app's own,
+ * such as a file that's still downloading.
+ */
+export interface ByteSource {
+    /** The whole file's size, in bytes. */
+    readonly size: number;
+    /** The bytes from `start` up to `end`. Rejects when they can't all be had. */
+    read(start: number, end: number): Promise<Blob>;
+}
 /** Limits on what an archive may ask of the reader. */
 export interface ZipLimits {
     /** The most entries the directory may list. */
@@ -10,12 +20,12 @@ export declare const defaultZipLimits: ZipLimits;
 export declare class ZipError extends Error {
 }
 export declare class ZipArchive {
-    private readonly blob;
+    private readonly file;
     private readonly entries;
     private readonly limits;
     private constructor();
     /** Reads the archive's directory. */
-    static open(blob: Blob, limits?: ZipLimits): Promise<ZipArchive>;
+    static open(source: Blob | ByteSource, limits?: ZipLimits): Promise<ZipArchive>;
     /** Every entry's path, in the order the directory lists them. */
     get paths(): string[];
     has(path: string): boolean;
