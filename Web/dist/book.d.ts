@@ -1,20 +1,7 @@
 import type { Edge } from "./flow.js";
 import type { Publication, TocItem } from "./publication.js";
 import type { Locator } from "./locator.js";
-/** Reading settings, as the Swift package's ReaderPreferences. */
-export interface BookPreferences {
-    /** Text size relative to the publication's, where 1 is unchanged. */
-    fontScale: number;
-    /** `default` keeps the publication's colors. */
-    theme: "default" | "light" | "sepia" | "dark";
-    /** `default` keeps the publication's fonts. */
-    font: "default" | "serif" | "sans";
-    /** Line height as a multiple of the text size; 0 keeps the publication's. */
-    lineHeight: number;
-    /** Multiplies the page margins; 1 keeps the standard ones. */
-    marginScale: number;
-}
-export declare const defaultBookPreferences: BookPreferences;
+import type { BookPreferences } from "./preferences.js";
 /** Where the reader is. */
 export interface BookLocation {
     locator: Locator;
@@ -99,6 +86,8 @@ export declare class BookView {
     private queue;
     private readonly starts;
     private readonly positionCount;
+    /** The table of contents entry each resource is in, by its href, once one has been asked for. */
+    private chapters;
     private destroyed;
     private lastLocation;
     /** Calls to `goTo` waiting for the turns and jumps before them. */
@@ -161,8 +150,9 @@ export declare class BookView {
     private report;
     /**
      * The first table of contents entry for a resource, which names the
-     * chapter rather than a section inside it, or else the one before it.
+     * chapter rather than a section inside it. A resource with no entry of
+     * its own belongs to the entry before it.
      */
     private chapterOf;
-    private flatToc;
+    private readChapters;
 }

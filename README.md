@@ -248,6 +248,8 @@ const view = new ComicView(element, { count, load: (index, signal) => fetchPage(
 })
 ```
 
+If your app can tell a page's size without loading the whole page, add `size: (index, signal) => …` beside `load`. With the `automatic` flow the view looks at a few pages' shapes before it shows any, and sizes spare it from loading them. `pictureSize` reads the size from the first bytes of a JPEG, PNG, GIF or WebP file.
+
 Books open with `Epub` and `BookView`. `Epub.open(file)` reads an EPUB from a `Blob`, with its contents, reading order and metadata, and throws `DrmError` for encrypted books. `BookView` pages it in an element you give it, using the same `reader.js` layout script as the Swift package, so pages, themes and locators match the iPhone app.
 
 ```ts

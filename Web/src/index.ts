@@ -16,6 +16,7 @@ export {
     type ReadingDirection,
     type Spreads,
 } from "./comic.js";
+export { pictureSize } from "./image.js";
 export type { BookMetadata, Publication, ReadingOrderItem, TocItem } from "./publication.js";
 export { DrmError, Epub, EpubError } from "./epub.js";
 export { FictionBook, FictionBookError } from "./fb2.js";
@@ -25,8 +26,7 @@ export {
     type BookEvents,
     type BookLocation,
     type BookOptions,
-    type BookPreferences,
     BookView,
-    defaultBookPreferences,
 } from "./book.js";
+export { type BookPreferences, defaultBookPreferences } from "./preferences.js";
 export { ZipError } from "./zip.js";
