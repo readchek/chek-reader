@@ -1,4 +1,4 @@
-import { type Edge } from "./flow.js";
+import { type Edge, type PageSize } from "./flow.js";
 import { type Locator } from "./locator.js";
 /** Where a comic's pages come from, such as a server's page endpoint. */
 export interface PageSource {
@@ -6,6 +6,14 @@ export interface PageSource {
     readonly count: number;
     /** The page's image. Called again after a failure, so it may retry. */
     load(index: number, signal: AbortSignal): Promise<Blob>;
+    /**
+     * A page's size in pixels, when the source can tell without loading the
+     * whole page, such as from the start of its file (see `pictureSize`).
+     * An `automatic` comic is opened by the sizes of a few pages, so with
+     * this it doesn't wait for all of them. Undefined when the size can't
+     * be told, and the page is loaded instead.
+     */
+    size?(index: number, signal: AbortSignal): Promise<PageSize | undefined>;
     /** The locator of a page, when the pages aren't a comic's, such as a PDF's. Comic locators by default. */
     locator?(index: number): Locator;
     /** The page a locator points at, read the way `locator` writes it. */
@@ -77,6 +85,8 @@ export declare class ComicView {
     private options;
     private readonly pages;
     private readonly loaded;
+    /** Sizes the source told without loading the page. */
+    private readonly sizes;
     private readonly controller;
     private start;
     private flow;
@@ -136,6 +146,7 @@ export declare class ComicView {
     private trim;
     private setUp;
     private looksLikeWebtoon;
+    private sizeOf;
     private wantsSpreads;
     private relayout;
     /** What stands where a page couldn't be loaded, with a button to try again. */
@@ -143,6 +154,7 @@ export declare class ComicView {
     private status;
     /** Shows the screen that starts at `start`. `motion` is 1 going forward, -1 back, 0 for a jump. */
     private show;
+    private loadAround;
     /** Shows what's before the first page or after the last, as a screen of its own. */
     private showEdge;
     private slideIn;

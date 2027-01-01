@@ -6,6 +6,8 @@
 publication wrote. The app should send one as a header too, which can
 also say who may frame this page. -->
 <title>Book page</title>
+<!-- frame.js asks for reader.js once it has a page to show. -->
+<link rel="preload" href="reader.js" as="script">
 <script src="frame.js"></script>
 </head>
 <body></body>

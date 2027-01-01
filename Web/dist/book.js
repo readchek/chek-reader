@@ -12,13 +12,6 @@
 import { splitFragment } from "./href.js";
 import { prepare } from "./prepare.js";
 import { adoptStyles } from "./styles.js";
-export const defaultBookPreferences = {
-    fontScale: 1,
-    theme: "default",
-    font: "default",
-    lineHeight: 0,
-    marginScale: 1,
-};
 class Slot {
     frame;
     /** The channel to the frame's page, once it has said it's ready. */
@@ -71,6 +64,8 @@ export class BookView {
     queue = Promise.resolve();
     starts = [];
     positionCount;
+    /** The table of contents entry each resource is in, by its href, once one has been asked for. */
+    chapters;
     destroyed = false;
     lastLocation;
     /** Calls to `goTo` waiting for the turns and jumps before them. */
@@ -460,12 +455,12 @@ export class BookView {
         }
         const target = slot;
         const work = (async () => {
-            await target.ready;
             const item = this.book.readingOrder[index];
             if (!item) {
                 throw new Error("There's no such part of the book.");
             }
-            const prepared = await prepare(this.book, item.href);
+            // The frame's page loads while the book's is read.
+            const [prepared] = await Promise.all([prepare(this.book, item.href), target.ready]);
             await this.request(target, { chek: "load", markup: prepared.markup, xml: prepared.xml, resources: prepared.resources, fixed: item.fixed });
             // Preferences first, so the first layout already uses them.
             await this.call(target, "setPreferences", [this.preferences, this.generation]);
@@ -698,42 +693,31 @@ export class BookView {
     }
     /**
      * The first table of contents entry for a resource, which names the
-     * chapter rather than a section inside it, or else the one before it.
+     * chapter rather than a section inside it. A resource with no entry of
+     * its own belongs to the entry before it.
      */
     chapterOf(href) {
-        let found;
+        this.chapters ??= this.readChapters();
+        return this.chapters.get(href);
+    }
+    readChapters() {
+        const first = new Map();
         const visit = (items) => {
             for (const item of items) {
-                if (splitFragment(item.href)[0] === href && !found) {
-                    found = item;
+                const path = splitFragment(item.href)[0];
+                if (!first.has(path)) {
+                    first.set(path, item);
                 }
                 visit(item.children);
             }
         };
         visit(this.book.toc);
-        if (found) {
-            return found;
+        const chapters = new Map();
+        let before;
+        for (const { href } of this.book.readingOrder) {
+            before = first.get(href) ?? before;
+            chapters.set(href, before);
         }
-        // A resource with no entry of its own belongs to the entry before it.
-        const index = this.book.indexOf(href);
-        for (let before = index - 1; before >= 0; before -= 1) {
-            const path = this.book.readingOrder[before]?.href;
-            const entry = path ? this.flatToc().find((item) => splitFragment(item.href)[0] === path) : undefined;
-            if (entry) {
-                return entry;
-            }
-        }
-        return undefined;
-    }
-    flatToc() {
-        const flat = [];
-        const visit = (items) => {
-            for (const item of items) {
-                flat.push(item);
-                visit(item.children);
-            }
-        };
-        visit(this.book.toc);
-        return flat;
+        return chapters;
     }
 }
