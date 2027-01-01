@@ -1,29 +1,58 @@
 name: CI
 
+# A pull request runs the jobs for what it changes, which the "changes" job
+# decides. The merge queue and main run every job, whatever changed. "All
+# checks" at the end is the one check a merge requires, so a new job belongs
+# in its `needs`, in .github/scripts/changes.sh and in .github/ci-budgets.json.
+#
 # Pushes to other branches are covered by their pull request, so running on
 # both would build every commit twice.
 on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
 
+# A newer push to a pull request stops the run for the older one. On main a run
+# that has started finishes, and only the newest waiting one follows it, so a
+# busy day still gets answers.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 # The Apple job runs on the maintainers' own Mac when the SELF_HOSTED_MAC
-# repository variable is "true", and on GitHub's runners otherwise. Pull requests from forks always use GitHub's runners, so code
-# from outside the repository never runs on our machines. See
-# .github/RUNNERS.md.
+# repository variable is "true", and on GitHub's runners otherwise. Pull
+# requests from forks always use GitHub's runners, so code from outside the
+# repository never runs on our machines. See .github/RUNNERS.md.
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      linux: ${{ steps.changes.outputs.linux }}
+      apple: ${{ steps.changes.outputs.apple }}
+      script: ${{ steps.changes.outputs.script }}
+      web: ${{ steps.changes.outputs.web }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The pull request merged into its base, and that base.
+          fetch-depth: 2
+      - id: changes
+        run: .github/scripts/changes.sh | tee -a "$GITHUB_OUTPUT"
+
   linux:
     name: Core on Linux
+    needs: changes
+    if: needs.changes.outputs.linux == 'true'
     # GitHub's runner, which costs nothing for a public repository and starts at
     # once. Our own Linux server is shared with the Chek server's builds, and
     # waiting for it or running beside them made this the slowest check.
     runs-on: ubuntu-latest
-    # Under two minutes. A stuck job is stopped instead of
-    # holding the machine for GitHub's six-hour limit.
     timeout-minutes: 15
     container:
       image: swift:6.4-noble
@@ -37,12 +66,15 @@ jobs:
       - name: Install libarchive
         run: apt-get update && apt-get install -y libarchive-dev
       - name: Build
-        run: swift build --build-tests --scratch-path /tmp/build
+        # The index is only for editors, and took a fifth of the build.
+        run: swift build --build-tests --disable-index-store --scratch-path /tmp/build
       - name: Test
         run: swift test --skip-build --scratch-path /tmp/build
 
   apple:
     name: Package and demo on Apple platforms
+    needs: changes
+    if: needs.changes.outputs.apple == 'true'
     runs-on: ${{ vars.SELF_HOSTED_MAC == 'true' && github.event.pull_request.head.repo.fork != true && fromJSON('["self-hosted","chek-mac"]') || 'xcode-27' }}
     # Under a minute on the Mac and about three on GitHub's runners. On
     # 13 December a run hung for 5 h 46 min and held the Mac the whole time;
@@ -82,3 +114,88 @@ jobs:
           xcodebuild build -project Examples/ChekReaderDemo/ChekReaderDemo.xcodeproj
           -scheme ChekReaderDemo -destination 'generic/platform=iOS Simulator'
           CODE_SIGNING_ALLOWED=NO
+
+  # The reader's own script, and the frame of the web reader that runs it, in
+  # both browser engines at once. Installing a browser takes as long as
+  # testing in it, so each engine has a machine.
+  script:
+    name: Reader script in ${{ matrix.browser }}
+    needs: changes
+    if: needs.changes.outputs.script == 'true'
+    # Stays on GitHub's runners: installing the browsers' system packages
+    # needs root on the host, which our own Linux runner doesn't give jobs.
+    # Not ubuntu-latest: that is 26.04, where the Playwright this pins has
+    # no WebKit.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+    defaults:
+      run:
+        working-directory: Scripts/Reader
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Scripts/Reader/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Check the committed script matches its source
+        run: |
+          npm run build
+          git diff --exit-code -- ../../Sources/ChekReaderNavigator/Resources \
+            || { echo "::error::reader.js is out of date. Run npm run build in Scripts/Reader and commit it."; exit 1; }
+      - name: Install the browser
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Test
+        run: npm test
+        env:
+          READER_BROWSER: ${{ matrix.browser }}
+
+  web:
+    name: Web package
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      # Built from nothing, so a file left over from a deleted source, or a
+      # new one nobody committed, counts as a difference too.
+      - name: Test
+        run: |
+          rm -rf Web/dist
+          npm test
+      - name: Check the committed build matches its source
+        run: |
+          git add --intent-to-add Web/dist
+          git diff --exit-code -- Web/dist \
+            || { echo "::error::Web/dist is out of date. Run npm test at the root and commit it."; exit 1; }
+
+  # The one check a merge requires. It runs even when a job fails or is
+  # skipped, because GitHub counts a check that was skipped as passed.
+  all-checks:
+    name: All checks
+    if: always()
+    needs: [changes, linux, apple, script, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 .github/scripts/all_checks.py
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}

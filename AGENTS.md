@@ -58,7 +58,7 @@ Before you push, build and test whatever you changed. If your environment can't 
 ## Gotchas
 
 - `Sources/ChekReaderNavigator/Resources/reader.js` and `Web/dist` are build output that's committed. Edit the TypeScript, rebuild and commit both; CI fails when they differ.
-- The tests in `Scripts/Reader` run in real browsers. They need `npx playwright install --with-deps webkit chromium` once (on Linux, WebKit needs system packages), and `READER_BROWSER` picks one. The Reader script workflow skips draft pull requests, so run them yourself. `test/frame.test.mjs` there opens hostile books with the committed `Web/dist`, so rebuild `Web/dist` and run it after changing `Web/src/frame`, `prepare.ts`, `css.ts` or `book.ts`.
+- The tests in `Scripts/Reader` run in real browsers. They need `npx playwright install --with-deps webkit chromium` once (on Linux, WebKit needs system packages), and `READER_BROWSER` picks one. CI runs each engine as a job of its own, on drafts too. `test/frame.test.mjs` there opens hostile books with the committed `Web/dist`, so rebuild `Web/dist` and run it after changing `Web/src/frame`, `prepare.ts`, `css.ts` or `book.ts`.
 - `Web/src/css.ts` is compiled twice: as a module, and into the front of `Web/dist/frame/frame.js` by `Web/scripts/frame.mjs`, because the frame's script can't import. Keep it free of imports.
 - Linux CI runs in `swift:6.4-noble` with `libarchive-dev`. Run that image to reproduce it from a machine without Linux.
 - The apps pin this package: the iOS app to a release tag, the web app to a commit, and Android keeps its own copy of `Web/dist`. A fix reaches them only when each pin moves.
@@ -99,7 +99,7 @@ Why the main choices were made is in [docs/adr](docs/adr/README.md). `.claude/sk
 ## Pull requests
 
 - `main` is protected by the ruleset in `.github/rulesets/main.json`. Every change lands through a pull request, with no direct pushes, force pushes or branch deletion.
-- Both CI jobs must pass on a branch that is up to date with `main`, and every review thread must be resolved before merging.
+- "All checks" is the one check a merge needs, and every review thread must be resolved. A pull request runs the jobs for what it changes, and the merge queue and `main` run all of them. When something fails, "All checks" ends with the lines that say what.
 - Merge by squash only, so `main` keeps a linear history.
 - Branch from `main` and keep each PR to one change.
 - Fill in the PR template with "Before", "After" and "How" in plain language.
