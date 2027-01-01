@@ -13,12 +13,10 @@ on:
   pull_request:
   merge_group:
 
-# A newer push to a pull request stops the run for the older one. On main a run
-# that has started finishes, and only the newest waiting one follows it, so a
-# busy day still gets answers.
+# A newer push to a pull request stops the run for the older one. Every commit on
+# main has a group of its own, since in a shared one GitHub drops a waiting run
+# when the next commit lands.
 concurrency:
-  # Every commit on main has a group of its own. In a shared one, GitHub
-  # drops a waiting run when the next commit lands.
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
