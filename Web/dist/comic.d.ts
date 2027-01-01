@@ -90,6 +90,8 @@ export declare class ComicView {
     private readonly controller;
     private start;
     private flow;
+    /** Whether the pages' sizes are still being asked for, so there's no telling yet how they read. */
+    private deciding;
     private stage?;
     private strip?;
     private observer?;
