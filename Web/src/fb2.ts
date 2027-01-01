@@ -3,7 +3,7 @@
 // document for document, so resource paths and positions, and so
 // locators, are the same on every platform.
 
-import { MemoryBook, type TextDocument } from "./memory.js";
+import { MemoryBook, type MemoryDocument } from "./memory.js";
 import type { BookMetadata, TocItem } from "./publication.js";
 import { escapeXhtml, xhtmlDocument } from "./text.js";
 import { type MarkupNode, attribute, collapsed, element, elements, isBlank, parseXml, textOf } from "./xml.js";
@@ -84,7 +84,7 @@ interface Plan {
 /** Converts a FictionBook's tree to the documents and pictures it reads as. */
 export function convertFictionBook(root: MarkupNode): {
     metadata: BookMetadata;
-    documents: TextDocument[];
+    documents: MemoryDocument[];
     toc: TocItem[];
     pictures: Picture[];
 } {
@@ -128,7 +128,7 @@ export function convertFictionBook(root: MarkupNode): {
     const pictureFor = new Map(pictures.map(({ id, href }) => [id, href]));
     const documents = plans.map(({ file, title, nodes, depth }) => ({
         href: `text/${file}`,
-        xhtml: xhtmlDocument(
+        content: xhtmlDocument(
             title,
             metadata.language ?? undefined,
             nodes.map((node) => render(node, depth, { file, documentFor, pictureFor })).join(""),

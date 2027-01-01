@@ -41,6 +41,10 @@ struct KF8Content {
     private var tagIndexes: [Int: TagIndex] = [:]
 
     static let mediaType = XHTML.mediaType
+    private static let svgMediaType = "image/svg+xml"
+    /// The most bytes of images the SVG images may hold between them, since
+    /// one can be used any number of times.
+    private static let maxEmbeddedBytes = 64 << 20
 
     init(
         text: [UInt8],
@@ -67,7 +71,7 @@ struct KF8Content {
         for (number, flow) in flows.enumerated().dropFirst() {
             let isSVG = Self.isSVG(flow)
             flowPaths[number] = (isSVG ? "images/flow" : "styles/flow") + MOBIResources.name(number) + (isSVG ? ".svg" : ".css")
-            flowTypes[number] = isSVG ? "image/svg+xml" : "text/css"
+            flowTypes[number] = isSVG ? Self.svgMediaType : "text/css"
         }
 
         // Find every link target before any file changes, since targets
@@ -128,11 +132,21 @@ struct KF8Content {
             bytes = KindleURL.rewrite(bytes, resolve: resolve, unresolved: { _ = unresolved.insert($0) })
             parts.append(Resource(href: "text/" + Self.fileName(number), mediaType: Self.mediaType, data: Data(bytes)))
         }
+        var embeddable = Self.maxEmbeddedBytes
         for (number, flow) in flows.enumerated().dropFirst() {
             guard let path = flowPaths[number], let type = flowTypes[number] else { continue }
             // Stylesheets sit one folder down, as files do, so the same
-            // relative paths work for fonts and images.
-            let bytes = KindleURL.rewrite(flow, resolve: resolve, unresolved: { _ = unresolved.insert($0) })
+            // relative paths work for fonts and images. An SVG image, as
+            // covers are, can't load other files when a page shows it with
+            // `<img>`, so it holds the images in it itself.
+            let isSVG = type == Self.svgMediaType
+            let bytes = KindleURL.rewrite(flow, resolve: { url in
+                if isSVG, case .embed(let number) = url, let resource = resources.byNumber[number], resource.data.count <= embeddable {
+                    embeddable -= resource.data.count
+                    return "data:\(resource.mediaType);base64,\(resource.data.base64EncodedString())"
+                }
+                return resolve(url)
+            }, unresolved: { _ = unresolved.insert($0) })
             flowResources.append(Resource(href: path, mediaType: type, data: Data(bytes)))
         }
         for url in unresolved.sorted() {

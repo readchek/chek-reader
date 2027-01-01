@@ -1,5 +1,9 @@
 import { MemoryBook } from "./memory.js";
-export type { TextDocument } from "./memory.js";
+/** A converted document: its path and XHTML. */
+export interface TextDocument {
+    href: string;
+    xhtml: string;
+}
 /** Plain text or Markdown, opened as a publication of XHTML documents. */
 export declare class TextBook extends MemoryBook {
     private constructor();
@@ -22,6 +26,7 @@ export declare class TextBook extends MemoryBook {
  * Line endings become `\n`.
  */
 export declare function decodeText(bytes: ArrayBuffer): string;
+export declare function decodeWindows1252(bytes: Uint8Array): string;
 /** A title made from a file name: without its extension, and with underscores as spaces. */
 export declare function titleFromFileName(fileName: string | undefined): string | undefined;
 /** Escapes text for XHTML, dropping control characters XML doesn't allow. */

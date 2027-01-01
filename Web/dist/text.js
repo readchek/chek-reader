@@ -24,7 +24,7 @@ const partLength = 50_000;
 /** Plain text or Markdown, opened as a publication of XHTML documents. */
 export class TextBook extends MemoryBook {
     constructor(metadata, documents, toc) {
-        super(metadata, documents, toc, new Map([[stylesPath, new Blob([styles], { type: "text/css" })]]));
+        super(metadata, documents.map(({ href, xhtml }) => ({ href, content: xhtml })), toc, new Map([[stylesPath, new Blob([styles], { type: "text/css" })]]));
     }
     /**
      * Opens plain text. Headings such as "Chapter 12" or "PART TWO" split it
@@ -75,7 +75,7 @@ export function decodeText(bytes) {
 // Windows-1252 is Latin-1 but for 0x80 to 0x9F. Decoded here, since not
 // every runtime's TextDecoder knows it.
 const windows1252High = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F\u0090‘’“”•–—˜™š›œ\u009DžŸ";
-function decodeWindows1252(bytes) {
+export function decodeWindows1252(bytes) {
     let text = "";
     for (let start = 0; start < bytes.length; start += 8192) {
         const chunk = Array.from(bytes.subarray(start, start + 8192), (byte) => byte >= 0x80 && byte <= 0x9f ? windows1252High[byte - 0x80] : String.fromCharCode(byte));

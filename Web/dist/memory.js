@@ -12,10 +12,10 @@ export class MemoryBook {
         this.toc = toc;
         this.resources = resources;
         const encoder = new TextEncoder();
-        this.readingOrder = documents.map(({ href, xhtml }) => {
-            const bytes = encoder.encode(xhtml);
-            this.resources.set(href, new Blob([bytes], { type: xhtmlType }));
-            return { href, type: xhtmlType, fixed: false, positions: Math.max(1, Math.ceil(bytes.length / 1024)) };
+        this.readingOrder = documents.map(({ href, content, type = xhtmlType, fixed = false }) => {
+            const bytes = typeof content === "string" ? encoder.encode(content) : content;
+            this.resources.set(href, new Blob([bytes], { type }));
+            return { href, type, fixed, positions: fixed ? 1 : Math.max(1, Math.ceil(bytes.length / 1024)) };
         });
     }
     async resource(path) {
