@@ -5,7 +5,7 @@ CI can run on the maintainers' own machines instead of GitHub's runners: a Mac m
 | Variable | Runner labels | Jobs |
 | --- | --- | --- |
 | `SELF_HOSTED_MAC` = `true` | `self-hosted`, `chek-mac` | Apple platforms in CI; benchmark build and fixtures |
-| `SELF_HOSTED_LINUX` = `true` | `self-hosted`, `chek-linux` | Core on Linux in CI; benchmark summary |
+| `SELF_HOSTED_LINUX` = `true` | `self-hosted`, `chek-linux` | Benchmark summary |
 
 Pull requests from forks always use GitHub's runners, because this repository is public and a fork's code could otherwise run on these machines. The reader script job and the benchmark fixture list stay on GitHub's runners too: they run on the host rather than in a container, and the script job installs system packages as root.
 
