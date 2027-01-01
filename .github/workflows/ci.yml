@@ -43,6 +43,9 @@ jobs:
           # The pull request merged into its base, and that base.
           fetch-depth: 2
       - id: changes
+        # Named, because only then does a failing script fail the step
+        # rather than being hidden by `tee`.
+        shell: bash
         run: .github/scripts/changes.sh | tee -a "$GITHUB_OUTPUT"
 
   linux:
@@ -75,7 +78,7 @@ jobs:
     name: Package and demo on Apple platforms
     needs: changes
     if: needs.changes.outputs.apple == 'true'
-    runs-on: ${{ vars.SELF_HOSTED_MAC == 'true' && github.event.pull_request.head.repo.fork != true && fromJSON('["self-hosted","chek-mac"]') || 'xcode-27' }}
+    runs-on: ${{ vars.SELF_HOSTED_MAC == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","chek-mac"]') || 'xcode-27' }}
     # Under a minute on the Mac and about three on GitHub's runners. On
     # 13 December a run hung for 5 h 46 min and held the Mac the whole time;
     # this stops a stuck run after 20 minutes instead.
@@ -146,7 +149,9 @@ jobs:
         run: npm ci
       - name: Check the committed script matches its source
         run: |
+          rm -f ../../Sources/ChekReaderNavigator/Resources/*.js
           npm run build
+          git add --intent-to-add ../../Sources/ChekReaderNavigator/Resources
           git diff --exit-code -- ../../Sources/ChekReaderNavigator/Resources \
             || { echo "::error::reader.js is out of date. Run npm run build in Scripts/Reader and commit it."; exit 1; }
       - name: Install the browser
