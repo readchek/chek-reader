@@ -23,16 +23,21 @@ jobs:
     # About a minute on either runner. A stuck job is stopped instead of
     # holding the machine for GitHub's six-hour limit.
     timeout-minutes: 15
-    container: swift:6.4-noble
+    container:
+      image: swift:6.4-noble
+      # The damaged-file suites save each of their thousands of cases before
+      # reading it, and the server's disk made them 20 times slower than
+      # memory does. The build goes there too.
+      options: --tmpfs /tmp:exec
     steps:
       - uses: actions/checkout@v7
       # The archives add-on links the system libarchive on Linux.
       - name: Install libarchive
         run: apt-get update && apt-get install -y libarchive-dev
       - name: Build
-        run: swift build --build-tests
+        run: swift build --build-tests --scratch-path /tmp/build
       - name: Test
-        run: swift test --skip-build
+        run: swift test --skip-build --scratch-path /tmp/build
 
   apple:
     name: Package and demo on Apple platforms
