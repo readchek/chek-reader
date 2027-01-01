@@ -11,9 +11,10 @@ export declare function renderMarkdown(text: string, fileName: string | undefine
  * brackets that aren't links, and underscores inside words, stay.
  */
 export declare function plain(text: string): string;
+/** Makes unique, URL-friendly ids from heading text, as GitHub does. */
+export declare class Slugs {
+    private readonly used;
+    make(text: string): string;
+}
 /** Markdown blocks as XHTML, without chapters or link rewriting. For tests. */
 export declare function markdownHtml(text: string): string;
-/** Ids for headings, as chapters give them. For tests. */
-export declare function makeSlugs(): {
-    make(text: string): string;
-};

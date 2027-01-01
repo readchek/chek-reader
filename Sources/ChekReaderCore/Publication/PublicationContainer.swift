@@ -43,15 +43,10 @@ package struct ProviderContainer: PublicationContainer {
     package var paths: Set<String>? { nil }
 
     package func data(at path: String) async throws(ReaderError) -> Data {
-        let data: Data
-        do {
-            data = try await provider.data(at: path)
-        } catch let error as ReaderError {
-            throw error
-        } catch is CancellationError {
-            throw .cancelled
-        } catch {
-            throw .malformed(reason: "The resource provider couldn't supply \(path): \(error.localizedDescription)")
+        let data = try await ReaderError.wrapping {
+            try await provider.data(at: path)
+        } otherwise: { error in
+            .malformed(reason: "The resource provider couldn't supply \(path): \(error.localizedDescription)")
         }
         guard Int64(data.count) <= limits.maxResourceBytes else {
             throw .limitExceeded(.resourceBytes)

@@ -58,7 +58,7 @@ import Testing
                 text: bytes,
                 fdst: nil,
                 skeletons: [KF8Tables.Skeleton(fragmentCount: 1, start: 0, length: bytes.count)],
-                fragments: [KF8Tables.Fragment(insertPosition: 0, fileNumber: 0, length: 0)],
+                fragments: [KF8Tables.Fragment(insertPosition: 0, length: 0)],
                 ncx: entries,
                 resources: MOBIResources(),
                 limit: 1 << 30

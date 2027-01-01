@@ -16,7 +16,7 @@ package enum ContentsEntry {
         let path = Link(href: locator.href).path
         guard let resource = readingOrder.firstIndex(where: { $0.path == path }) else { return nil }
         // A locator with no page is at its resource's start.
-        let page = locator.locations.fragments.lazy.compactMap { PDFPageLocation.page(inFragment: $0) }.first ?? 1
+        let page = PDFPageLocation.page(in: locator.locations.fragments) ?? 1
         let here = (resource, page)
 
         var best: (indexPath: [Int], start: (Int, Int))?

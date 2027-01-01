@@ -1,19 +1,4 @@
-import ChekReaderCore
 import Foundation
-
-/// The reason of the ``ReaderError/malformed(reason:)`` error `body` throws,
-/// or `nil` when it throws something else or nothing.
-func malformedReason(_ body: () throws -> Void) -> String? {
-    do {
-        try body()
-        return nil
-    } catch {
-        if case .malformed(let reason) = error as? ReaderError {
-            return reason
-        }
-        return nil
-    }
-}
 
 /// Raw DEFLATE vectors made with zlib, so both decoders are checked against
 /// a reference encoder.

@@ -23,10 +23,7 @@ import Testing
             _ = try await open(xml)
             return nil
         } catch {
-            if case .malformed(let reason) = error {
-                return reason
-            }
-            return nil
+            return error.malformedReason
         }
     }
 

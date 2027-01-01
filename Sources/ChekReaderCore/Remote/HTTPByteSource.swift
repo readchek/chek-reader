@@ -146,12 +146,6 @@ struct ContentRange: Equatable, Sendable {
 
     var count: Int64 { end - start }
 
-    init(start: Int64, end: Int64, total: Int64) {
-        self.start = start
-        self.end = end
-        self.total = total
-    }
-
     init?(_ header: String) {
         let trimmed = header.trimmingCharacters(in: .whitespaces)
         guard trimmed.lowercased().hasPrefix("bytes ") else { return nil }
@@ -162,6 +156,8 @@ struct ContentRange: Equatable, Sendable {
         guard bounds.count == 2, let first = Int64(bounds[0]), let last = Int64(bounds[1]),
               first >= 0, first <= last, last < total
         else { return nil }
-        self.init(start: first, end: last + 1, total: total)
+        start = first
+        end = last + 1
+        self.total = total
     }
 }

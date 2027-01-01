@@ -82,7 +82,6 @@ enum ReaderScript {
 struct ScriptPageState: Equatable, Sendable {
     var page: Int
     var pageCount: Int
-    var generation: Int
     /// The text at the start of the page, which finds the same place
     /// again after the layout changes.
     var text: Locator.Text?
@@ -96,7 +95,6 @@ struct ScriptPageState: Equatable, Sendable {
         else { return nil }
         self.page = max(0, min(page, pageCount - 1))
         self.pageCount = pageCount
-        self.generation = Self.integer(dictionary["generation"]) ?? 0
         if let text = dictionary["text"] as? [String: Any], let highlight = text["highlight"] as? String, !highlight.isEmpty {
             self.text = Locator.Text(
                 before: text["before"] as? String,

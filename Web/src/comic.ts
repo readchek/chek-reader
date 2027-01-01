@@ -258,11 +258,6 @@ export class ComicView {
         }
     }
 
-    /** Whether something shows before the first page or after the last. */
-    private get edges() {
-        return { before: this.ends.before !== undefined, after: this.ends.after !== undefined };
-    }
-
     private turnPaged(direction: 1 | -1): boolean {
         const count = this.source.count;
         const result = turn(
@@ -274,7 +269,8 @@ export class ComicView {
                 first: 0,
                 last: screenStart(Math.max(count - 1, 0), this.spreadsShown),
             },
-            this.edges,
+            // Whether something shows before the first page or after the last.
+            { before: this.ends.before !== undefined, after: this.ends.after !== undefined },
         );
         switch (result.kind) {
             case "pages":
@@ -691,7 +687,6 @@ export class ComicView {
         if (low !== this.start) {
             this.start = low;
             this.trim(low, scrollKeep, scrollKeep);
-            this.report();
         }
         this.report();
     }

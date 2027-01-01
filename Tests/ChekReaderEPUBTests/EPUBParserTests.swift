@@ -123,11 +123,7 @@ import Testing
         let error = await #expect(throws: ReaderError.self) {
             try await open(files)
         }
-        guard case .malformed(let reason) = error else {
-            Issue.record("Expected a malformed error, got \(String(describing: error))")
-            return
-        }
-        #expect(reason.contains("spine"))
+        #expect(error?.malformedReason?.contains("spine") == true, "Got \(String(describing: error))")
     }
 
     @Test(arguments: [Link.FontObfuscation.idpf, .adobe])

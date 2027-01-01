@@ -70,10 +70,7 @@ import Testing
             let root = try XMLTree.parse(data, limits: .default)
             #expect(root.name == "a")
         } catch {
-            guard case .malformed = error else {
-                Issue.record("Unexpected error: \(error)")
-                return
-            }
+            #expect(error.malformedReason != nil, "Unexpected error: \(error)")
         }
     }
 
@@ -138,10 +135,7 @@ import Testing
             let root = try XMLTree.parse(data, limits: .default)
             #expect(root.name == "a")
         } catch {
-            guard case .malformed = error else {
-                Issue.record("Unexpected error: \(error)")
-                return
-            }
+            #expect(error.malformedReason != nil, "Unexpected error: \(error)")
         }
     }
 

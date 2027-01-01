@@ -24,7 +24,6 @@ struct MOBIHeader: Sendable {
     let encoding: MOBITextEncoding
     /// The MOBI format version: 8 for KF8, 6 or lower for MOBI 6.
     let version: UInt32
-    let uniqueID: UInt32
     let fullName: [UInt8]
     let locale: UInt32
     /// Which kinds of trailing entries follow the text in each text record.
@@ -79,7 +78,6 @@ struct MOBIHeader: Sendable {
             encoding = .cp1252
             warnings.append("The MOBI header names text encoding \(other); reading the text as Windows-1252.")
         }
-        uniqueID = try bytes.uint32(at: 32)
         let version = try bytes.uint32(at: 36)
         self.version = version
 

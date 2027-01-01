@@ -69,7 +69,7 @@ public struct PositionList: Hashable, Sendable {
         let end = resource + 1 < starts.count ? starts[resource + 1] : locators.count
         let count = end - start
         var progression = min(max(locator.locations.progression ?? 0, 0), 1)
-        if locator.locations.progression == nil, let page = Self.page(in: locator.locations.fragments) {
+        if locator.locations.progression == nil, let page = PDFPageLocation.page(in: locator.locations.fragments) {
             // A PDF locator from a table of contents names its page instead.
             progression = min(Double(page - 1) / Double(max(count, 1)), 1)
         }
@@ -79,19 +79,6 @@ public struct PositionList: Hashable, Sendable {
         // Within the resource, the total moves smoothly rather than in steps.
         located.locations.totalProgression = (Double(start) + progression * Double(count)) / Double(locators.count)
         return located
-    }
-
-    /// The 1-based page in a `page=N` fragment, which may carry other
-    /// parameters after an `&`.
-    private static func page(in fragments: [String]) -> Int? {
-        for fragment in fragments {
-            for parameter in fragment.split(separator: "&") where parameter.hasPrefix("page=") {
-                if let page = Int(parameter.dropFirst(5)), page > 0 {
-                    return page
-                }
-            }
-        }
-        return nil
     }
 }
 

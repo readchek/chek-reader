@@ -19,15 +19,10 @@ struct PageSourceContainer: PublicationContainer {
         guard path.hasPrefix("pages/"), let number = Int(path.dropFirst(6)), (1...pageCount).contains(number) else {
             throw .malformed(reason: "The page source has no page at \(path).")
         }
-        let data: Data
-        do {
-            data = try await source.page(at: number - 1)
-        } catch let error as ReaderError {
-            throw error
-        } catch is CancellationError {
-            throw .cancelled
-        } catch {
-            throw .network(reason: "The page source couldn't supply page \(number): \(error.localizedDescription)")
+        let data = try await ReaderError.wrapping {
+            try await source.page(at: number - 1)
+        } otherwise: { error in
+            .network(reason: "The page source couldn't supply page \(number): \(error.localizedDescription)")
         }
         guard Int64(data.count) <= limits.maxResourceBytes else {
             throw .limitExceeded(.resourceBytes)

@@ -36,6 +36,23 @@ public enum ReaderError: Error, Hashable, Sendable {
             throw .cancelled
         }
     }
+
+    /// Runs an app's own code, which can throw anything. An error that isn't
+    /// a `ReaderError` or a cancellation becomes what `otherwise` makes of it.
+    package static func wrapping<Value: Sendable>(
+        _ body: () async throws -> Value,
+        otherwise: (any Error) -> ReaderError
+    ) async throws(ReaderError) -> Value {
+        do {
+            return try await body()
+        } catch let error as ReaderError {
+            throw error
+        } catch is CancellationError {
+            throw .cancelled
+        } catch {
+            throw otherwise(error)
+        }
+    }
 }
 
 extension ReaderError: LocalizedError {

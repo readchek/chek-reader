@@ -93,7 +93,7 @@ private let comicInfo = """
         let error = await #expect(throws: ReaderError.self) {
             try await ComicsModule.open(.data(cbz(["readme.txt"])), format: .cbz, limits: .default)
         }
-        #expect(error?.isMalformed == true)
+        #expect(error?.malformedReason != nil)
     }
 
     @Test func opensACBZFromAURL() async throws {
@@ -123,7 +123,7 @@ private let comicInfo = """
         let error = await #expect(throws: ReaderError.self) {
             try await ComicsModule.open(.data(tar.data()), format: .cbt, limits: .default)
         }
-        #expect(error?.isMalformed == true)
+        #expect(error?.malformedReason != nil)
     }
 
     @Test func enforcesTARLimits() async {
@@ -154,11 +154,5 @@ private let comicInfo = """
         await #expect(throws: ReaderError.self) {
             try await publication.data(at: "pages/4")
         }
-    }
-}
-
-extension ReaderError {
-    fileprivate var isMalformed: Bool {
-        if case .malformed = self { true } else { false }
     }
 }

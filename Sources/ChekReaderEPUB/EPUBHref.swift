@@ -32,16 +32,14 @@ enum EPUBHref {
         } else {
             components = base.split(separator: "/").dropLast()
         }
-        if !decoded.isEmpty {
-            for component in decoded.split(separator: "/") {
-                switch component {
-                case ".":
-                    continue
-                case "..":
-                    guard components.popLast() != nil else { return nil }
-                default:
-                    components.append(component)
-                }
+        for component in decoded.split(separator: "/") {
+            switch component {
+            case ".":
+                continue
+            case "..":
+                guard components.popLast() != nil else { return nil }
+            default:
+                components.append(component)
             }
         }
         guard !components.isEmpty else { return nil }

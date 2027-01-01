@@ -4,20 +4,6 @@ import ChekReaderTestSupport
 import Foundation
 import Testing
 
-/// The reason of the ``ReaderError/malformed(reason:)`` error `body`
-/// throws, or `nil` when it throws something else or nothing.
-private func malformedReason(_ body: () throws -> Void) -> String? {
-    do {
-        try body()
-        return nil
-    } catch {
-        if case .malformed(let reason) = error as? ReaderError {
-            return reason
-        }
-        return nil
-    }
-}
-
 private func be32(_ value: UInt32) -> [UInt8] {
     (0..<4).map { UInt8(value >> (24 - 8 * $0) & 0xFF) }
 }
@@ -198,9 +184,9 @@ private func be32(_ value: UInt32) -> [UInt8] {
             KF8Tables.Skeleton(fragmentCount: 1, start: 42, length: 26),
         ]
         let fragments = [
-            KF8Tables.Fragment(insertPosition: 12, fileNumber: 0, length: 8),
-            KF8Tables.Fragment(insertPosition: 20, fileNumber: 0, length: 8),
-            KF8Tables.Fragment(insertPosition: 54, fileNumber: 1, length: 8),
+            KF8Tables.Fragment(insertPosition: 12, length: 8),
+            KF8Tables.Fragment(insertPosition: 20, length: 8),
+            KF8Tables.Fragment(insertPosition: 54, length: 8),
         ]
         var warnings: [String] = []
         let parts = try KF8Tables.parts(text: text, skeletons: skeletons, fragments: fragments, limit: 1000, warnings: &warnings)
@@ -223,10 +209,10 @@ private func be32(_ value: UInt32) -> [UInt8] {
         var warnings: [String] = []
         let skeleton = [KF8Tables.Skeleton(fragmentCount: 1, start: 0, length: 26)]
         #expect(malformedReason {
-            _ = try KF8Tables.parts(text: text, skeletons: skeleton, fragments: [KF8Tables.Fragment(insertPosition: 40, fileNumber: 0, length: 8)], limit: 1000, warnings: &warnings)
+            _ = try KF8Tables.parts(text: text, skeletons: skeleton, fragments: [KF8Tables.Fragment(insertPosition: 40, length: 8)], limit: 1000, warnings: &warnings)
         } != nil)
         #expect(malformedReason {
-            _ = try KF8Tables.parts(text: text, skeletons: skeleton, fragments: [KF8Tables.Fragment(insertPosition: 12, fileNumber: 0, length: 80)], limit: 1000, warnings: &warnings)
+            _ = try KF8Tables.parts(text: text, skeletons: skeleton, fragments: [KF8Tables.Fragment(insertPosition: 12, length: 80)], limit: 1000, warnings: &warnings)
         } != nil)
         #expect(malformedReason {
             _ = try KF8Tables.parts(text: text, skeletons: skeleton, fragments: [], limit: 1000, warnings: &warnings)
@@ -240,7 +226,7 @@ private func be32(_ value: UInt32) -> [UInt8] {
         var warnings: [String] = []
         let skeletons = [KF8Tables.Skeleton(fragmentCount: 0, start: 0, length: 13), KF8Tables.Skeleton(fragmentCount: 1, start: 13, length: 26)]
         #expect(malformedReason {
-            _ = try KF8Tables.parts(text: text, skeletons: skeletons, fragments: [KF8Tables.Fragment(insertPosition: .min, fileNumber: 1, length: 8)], limit: 1000, warnings: &warnings)
+            _ = try KF8Tables.parts(text: text, skeletons: skeletons, fragments: [KF8Tables.Fragment(insertPosition: .min, length: 8)], limit: 1000, warnings: &warnings)
         }?.contains("outside its file") == true)
     }
 
@@ -265,8 +251,8 @@ private func be32(_ value: UInt32) -> [UInt8] {
             fdst: nil,
             skeletons: [KF8Tables.Skeleton(fragmentCount: 1, start: 0, length: text.count)],
             fragments: [
-                KF8Tables.Fragment(insertPosition: 12, fileNumber: 0, length: 0),
-                KF8Tables.Fragment(insertPosition: .max, fileNumber: 0, length: 0),
+                KF8Tables.Fragment(insertPosition: 12, length: 0),
+                KF8Tables.Fragment(insertPosition: .max, length: 0),
             ],
             ncx: [KF8Content.NCXEntry(fragment: 1, offset: 1, title: "One", depth: 0)],
             resources: MOBIResources(),

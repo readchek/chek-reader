@@ -56,19 +56,7 @@ export async function prepare(book, path) {
             delete resources[target];
         }));
     };
-    /** The `chek:` reference for an href, or null when it's outside the publication. */
-    const reference = (href) => {
-        const resolved = resolveHref(href, path);
-        if (!resolved) {
-            return null;
-        }
-        const [target, fragment] = splitFragment(resolved);
-        if (!book.has(target)) {
-            return null;
-        }
-        include(target);
-        return withFragment(chekReference(target), fragment);
-    };
+    const reference = referencesFrom(book, path, include);
     for (const element of Array.from(document.querySelectorAll("script, base, iframe, object, embed, frame, frameset, applet, template"))) {
         element.remove();
     }
@@ -158,7 +146,11 @@ export async function prepare(book, path) {
 /** A style sheet with its references rewritten, reading what it refers to through `include`. */
 async function styleSheet(book, path, include) {
     const text = await (await book.resource(path)).text();
-    const rewritten = rewriteCss(text, (href) => {
+    return new Blob([rewriteCss(text, referencesFrom(book, path, include))], { type: "text/css" });
+}
+/** The `chek:` reference for an href in the resource at `path`, or null when it's outside the publication. */
+function referencesFrom(book, path, include) {
+    return (href) => {
         const resolved = resolveHref(href, path);
         if (!resolved) {
             return null;
@@ -168,12 +160,9 @@ async function styleSheet(book, path, include) {
             return null;
         }
         include(target);
-        return withFragment(chekReference(target), fragment);
-    });
-    return new Blob([rewritten], { type: "text/css" });
-}
-function withFragment(reference, fragment) {
-    return fragment ? `${reference}#${encodeURIComponent(fragment)}` : reference;
+        const reference = chekReference(target);
+        return fragment ? `${reference}#${encodeURIComponent(fragment)}` : reference;
+    };
 }
 /**
  * Rewrites every reference in CSS with `reference`, however it's spelled.

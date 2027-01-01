@@ -219,7 +219,7 @@ function frontMatter(text: string): { fields: Map<string, string>; body: string 
 }
 
 /** Makes unique, URL-friendly ids from heading text, as GitHub does. */
-class Slugs {
+export class Slugs {
     private readonly used = new Map<string, number>();
 
     make(text: string): string {
@@ -1203,9 +1203,4 @@ function entity(text: string[], index: number): [string, number] {
 /** Markdown blocks as XHTML, without chapters or link rewriting. For tests. */
 export function markdownHtml(text: string): string {
     return renderBlocks(parseBlocks(text.split("\n"), 0), new Inline((destination) => destination));
-}
-
-/** Ids for headings, as chapters give them. For tests. */
-export function makeSlugs(): { make(text: string): string } {
-    return new Slugs();
 }

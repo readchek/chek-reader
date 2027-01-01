@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { makeSlugs, markdownHtml, plain, renderMarkdown } from "../dist/markdown.js";
+import { markdownHtml, plain, renderMarkdown, Slugs } from "../dist/markdown.js";
 import { TextBook } from "../dist/text.js";
 
 // These follow the Swift package's PlainTextTests and MarkdownTests, so the
@@ -236,7 +236,7 @@ test("a Markdown file of 200,000 headings opens", { timeout: 120_000 }, () => {
 });
 
 test("heading ids are unique", () => {
-    const slugs = makeSlugs();
+    const slugs = new Slugs();
     assert.equal(slugs.make("Hello, World!"), "hello-world");
     assert.equal(slugs.make("Hello World"), "hello-world-1");
     assert.equal(slugs.make("2024"), "section-2024");
