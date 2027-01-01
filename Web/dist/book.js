@@ -21,6 +21,8 @@ export const defaultBookPreferences = {
 };
 class Slot {
     frame;
+    /** The channel to the frame's page, once it has said it's ready. */
+    port;
     resource;
     state;
     ready;
@@ -40,6 +42,10 @@ class Slot {
             this.loaded = resolve;
         });
         container.appendChild(this.frame);
+    }
+    remove() {
+        this.port?.close();
+        this.frame.remove();
     }
 }
 // Two either side of the page on screen would be more than a turn needs.
@@ -192,7 +198,7 @@ export class BookView {
         this.ends.before?.remove();
         this.ends.after?.remove();
         for (const slot of this.slots) {
-            slot.frame.remove();
+            slot.remove();
             for (const reply of slot.replies.values()) {
                 reply.reject(new Error("The book was closed."));
             }
@@ -444,7 +450,7 @@ export class BookView {
             slot = this.slots
                 .filter((candidate) => candidate !== this.current)
                 .reduce((far, candidate) => Math.abs(candidate.resource - center) > Math.abs(far.resource - center) ? candidate : far);
-            slot.frame.remove();
+            slot.remove();
             for (const reply of slot.replies.values()) {
                 reply.reject(new Error("The frame was reused."));
             }
@@ -504,19 +510,33 @@ export class BookView {
                     reject(error);
                 },
             });
-            slot.frame.contentWindow?.postMessage({ ...message, id }, "*");
+            slot.port?.postMessage({ ...message, id });
         });
     }
+    // A frame's window says one thing, once: that its page is ready. The
+    // reader answers with one end of a channel, and everything else goes
+    // through it. The frame's origin is opaque, so a message to its window
+    // can't name who may read it, and a message from its window can't show
+    // which page sent it. The channel belongs to the page that was there
+    // at the start: a page the frame was taken to instead is never sent a
+    // chapter, and nothing it says is heard.
     receive = (event) => {
         const slot = this.slots.find((candidate) => candidate.frame.contentWindow === event.source);
         const data = event.data;
-        if (!slot || !data?.chekFrame) {
+        if (!slot || slot.port || !data?.chekFrame || data.type !== "ready") {
+            return;
+        }
+        const channel = new MessageChannel();
+        slot.port = channel.port1;
+        channel.port1.onmessage = (message) => this.heard(slot, message.data);
+        slot.frame.contentWindow?.postMessage({ chek: "connect" }, "*", [channel.port2]);
+        slot.loaded();
+    };
+    heard(slot, data) {
+        if (!data) {
             return;
         }
         switch (data.type) {
-            case "ready":
-                slot.loaded();
-                break;
             case "reply": {
                 const reply = slot.replies.get(data.id);
                 slot.replies.delete(data.id);
@@ -529,12 +549,14 @@ export class BookView {
                 break;
             }
             case "link":
-                if (slot === this.current) {
-                    if (data.external) {
-                        this.events.externalLink?.(data.href);
-                    }
-                    else {
+                if (slot === this.current && typeof data.href === "string") {
+                    if (!data.external) {
                         void this.goToHref(data.href);
+                    }
+                    else if (/^(https?|mailto|tel):/i.test(data.href)) {
+                        // Never `javascript:` or `data:`, which an app
+                        // that opened them would run as its own.
+                        this.events.externalLink?.(data.href);
                     }
                 }
                 break;
@@ -554,7 +576,7 @@ export class BookView {
                 this.input(slot, data.message);
                 break;
         }
-    };
+    }
     // MARK: Input
     input(slot, message) {
         if (message.type === "layout") {

@@ -13,8 +13,9 @@ export declare const scheme = "chek:";
 export declare function chekReference(path: string): string;
 export declare function prepare(book: Publication, path: string): Promise<PreparedResource>;
 /**
- * Rewrites `url()` and `@import` references in CSS with `reference`.
+ * Rewrites every reference in CSS with `reference`, however it's spelled.
  * References it refuses, such as ones outside the publication, become a
- * URL that loads nothing.
+ * URL that loads nothing. Data URLs stay, except as style sheets, and so
+ * do bare fragments, which point into the document itself.
  */
 export declare function rewriteCss(css: string, reference: (href: string) => string | null): string;

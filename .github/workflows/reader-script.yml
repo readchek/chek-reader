@@ -1,19 +1,22 @@
 name: Reader script
 
-# Only for changes to the script, and not on drafts: it installs two
-# browsers, so running it on every push costs more than it catches.
+# Only for changes to the script or to the web reader's frame, whose
+# browser tests are here too, and not on drafts: it installs two browsers,
+# so running it on every push costs more than it catches.
 on:
   push:
     branches: [main]
     paths:
       - Scripts/Reader/**
       - Sources/ChekReaderNavigator/Resources/reader.js
+      - Web/**
       - .github/workflows/reader-script.yml
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - Scripts/Reader/**
       - Sources/ChekReaderNavigator/Resources/reader.js
+      - Web/**
       - .github/workflows/reader-script.yml
 
 concurrency:

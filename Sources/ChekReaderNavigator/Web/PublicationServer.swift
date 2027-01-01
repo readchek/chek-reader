@@ -4,9 +4,9 @@ public import Foundation
 /// Serves a publication's resources to the web view under a private URL
 /// scheme, so content never touches the network or the file system.
 ///
-/// Every HTML document is served with a strict Content Security Policy:
-/// resources load only from the publication, network requests are blocked,
-/// and publication scripts run only when the app allows them.
+/// Every resource is served with a strict Content Security Policy: resources
+/// load only from the publication, network requests are blocked, and
+/// publication scripts run only when the app allows them.
 public struct PublicationServer: Sendable {
     /// The URL scheme resources are served under.
     public static let scheme = "chek-reader"
@@ -47,7 +47,7 @@ public struct PublicationServer: Sendable {
         return path
     }
 
-    /// The policy sent with every HTML document.
+    /// The policy sent with every resource.
     public var contentSecurityPolicy: String {
         let origin = "\(Self.scheme):"
         let scripts = allowsScripts ? "\(origin) 'unsafe-inline'" : "'none'"
@@ -69,7 +69,7 @@ public struct PublicationServer: Sendable {
     public struct Response: Sendable, Equatable {
         /// The HTTP status: 200, or 404 for anything the publication doesn't have.
         public var statusCode: Int
-        /// HTTP headers, including the media type and, for documents, the policy.
+        /// HTTP headers, including the media type and the policy.
         public var headers: [String: String]
         /// The resource's bytes.
         public var body: Data
@@ -95,10 +95,12 @@ public struct PublicationServer: Sendable {
             "Content-Type": mediaType,
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
+            // Sent whatever the media type, since a spine can name an SVG, or
+            // XHTML declared as XML, and a web view shows those as documents.
+            "Content-Security-Policy": contentSecurityPolicy,
         ]
         var body = data
         if MediaType.isHTML(mediaType) {
-            headers["Content-Security-Policy"] = contentSecurityPolicy
             body = Self.insertingPolicy(contentSecurityPolicy, into: data)
         }
         headers["Content-Length"] = String(body.count)
