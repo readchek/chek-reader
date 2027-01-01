@@ -100,3 +100,13 @@ test("a strip opened in a window wide enough for two pages is never taken for pa
     assert.deepEqual(await page.evaluate(() => [...new Set(window.flows)]), ["scrolled"]);
     await page.close();
 });
+
+test("one page that never comes doesn't keep the others from showing", async () => {
+    for (const [height, shown] of [[300, ".chek-comic-stage img[src]"], [800, ".chek-comic-strip img[src]"]]) {
+        const page = await open({ width: 200, height, sizes: false, viewport: { width: 900, height: 600 } });
+        await page.waitForFunction(() => window.asked.length === 6);
+        await page.evaluate(() => [0, 1, 2, 3, 5].forEach(window.answer));
+        await page.waitForSelector(shown, { timeout: 10_000 });
+        await page.close();
+    }
+});

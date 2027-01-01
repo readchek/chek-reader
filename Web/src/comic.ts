@@ -112,6 +112,10 @@ const reducesMotion = () => matchMedia("(prefers-reduced-motion: reduce)").match
 /** What a screen reader calls a page, as the Swift package's pages are called. */
 const pageName = (index: number) => `Page ${index + 1}`;
 
+/** How many pages' sizes `looksLikeStrip` needs to compare them, and how long the rest are waited for after. */
+const enoughSizes = 3;
+const slowSize = 1500;
+
 const styles = `
 .chek-comic { overflow: hidden; outline: none; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; }
 .chek-comic[data-flow="scrolled"] { overflow-y: auto; overflow-x: hidden; touch-action: pan-x pan-y pinch-zoom; overscroll-behavior: contain; }
@@ -443,8 +447,17 @@ export class ComicView {
         const count = this.source.count;
         const sample = [1, 2, 3, 4, 5].filter((index) => index < count);
         if (sample.length === 0) return false;
-        const sizes = await Promise.allSettled(sample.map((index) => this.sizeOf(index)));
-        return looksLikeStrip(sizes.flatMap((size) => (size.status === "fulfilled" ? [size.value] : [])));
+        const sizes: PageSize[] = [];
+        // No page shows until this is told, so once there are enough sizes to
+        // go by, one that's slow to come isn't waited for much longer.
+        await new Promise<void>((decide) => {
+            const asked = sample.map(async (index) => {
+                sizes.push(await this.sizeOf(index));
+                if (sizes.length === enoughSizes) setTimeout(decide, slowSize);
+            });
+            void Promise.allSettled(asked).then(() => decide());
+        });
+        return looksLikeStrip(sizes);
     }
 
     private async sizeOf(index: number): Promise<PageSize> {
