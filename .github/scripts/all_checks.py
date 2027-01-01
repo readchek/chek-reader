@@ -73,6 +73,12 @@ def over_budget(jobs, budgets):
             if job["name"] != "All checks":
                 failures.append(f"{job['name']} has no budget in .github/ci-budgets.json")
             continue
+        if isinstance(budget, dict):
+            # A job that can run on a slower machine has a budget for each.
+            budget = next((budget[label] for label in job["labels"] if label in budget), None)
+            if budget is None:
+                failures.append(f"{job['name']} has no budget for {', '.join(job['labels'])}")
+                continue
         began, ended = (datetime.fromisoformat(job[at].replace("Z", "+00:00")) for at in ("started_at", "completed_at"))
         took = (ended - began).total_seconds()
         line = f"{job['name']} took {took:.0f} s, and its budget is {budget} s"
