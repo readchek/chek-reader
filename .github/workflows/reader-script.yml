@@ -29,7 +29,9 @@ jobs:
     if: github.event_name == 'push' || !github.event.pull_request.draft
     # Stays on GitHub's runners: installing the browsers' system packages
     # needs root on the host, which our own Linux runner doesn't give jobs.
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: that is 26.04, where the Playwright this pins has
+    # no WebKit.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: Scripts/Reader
