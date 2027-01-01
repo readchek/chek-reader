@@ -63,7 +63,10 @@ async function open(files, { policy }) {
     const requests = [];
     await page.route("**/*", async (route) => {
         const url = new URL(route.request().url());
-        if (url.origin !== app) {
+        if (url.protocol === "blob:") {
+            // A picture, font or sheet the frame made in memory. WebKit reports these here; nothing leaves the page.
+            await route.continue();
+        } else if (url.origin !== app) {
             requests.push(url.href);
             // A page that would run a script and speak for the frame, if the frame went there.
             await route.fulfill({ contentType: "text/html", body: `<script>parent.postMessage({ ran: "outside page" }, "*"); parent.postMessage({ chekFrame: true, type: "link", href: "https://forged.example/", external: true }, "*")</script>` });
