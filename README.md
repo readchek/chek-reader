@@ -306,6 +306,8 @@ npm ci
 npm test                                                    # compiles Web/src into Web/dist, then tests it
 ```
 
+To see a change in your app before it's committed, run `bun link` here and `bun link @readchek/reader` in the app, then `npm run build` here after each change. If the app uses Vite, add the package to [`optimizeDeps.exclude`](https://vite.dev/config/dep-optimization-options#optimizedeps-exclude). Otherwise Vite keeps serving the copy it bundled earlier, and your change never shows.
+
 See [AGENTS.md](AGENTS.md) for the conventions contributors and coding agents follow.
 
 ## Dependencies
