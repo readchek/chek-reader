@@ -58,7 +58,7 @@ window.view = new BookView(document.getElementById("book"), book, {
  * Returns the page, the frame showing the book and the addresses of every
  * request that left the app's origin.
  */
-async function open(files, { policy }) {
+async function open(files, { policy, init }) {
     const page = await browser.newPage({ viewport: { width: 400, height: 600 } });
     const requests = [];
     await page.route("**/*", async (route) => {
@@ -85,6 +85,9 @@ async function open(files, { policy }) {
     await page.addInitScript((files) => {
         window.files = files;
     }, files);
+    if (init) {
+        await page.addInitScript(init);
+    }
     await page.goto(`${app}/`);
     await page.waitForFunction(() => window.heard?.shown > 0 || window.heard?.errors.length > 0);
     assert.deepEqual(await page.evaluate(() => window.heard.errors), []);
@@ -380,3 +383,47 @@ for (const policy of [true, false]) {
         await book.page.close();
     });
 }
+
+test("a chapter isn't laid out until its style sheets are read", async () => {
+    // The second sheet is asked for only once the first is read, so without
+    // the wait it comes after the reader's own script.
+    const filler = Array.from({ length: 60_000 }, (_, i) => `.r${i} > b { color: rgb(${i % 255}, 0, 0) }`).join("\n");
+    const book = await open({
+        "c1.xhtml": xhtml("", '<link rel="stylesheet" href="s1.css"/>'),
+        "s1.css": { type: "text/css", text: `@import "s2.css";\n${filler}` },
+        "s2.css": { type: "text/css", text: `${filler}\np { font-size: 40px }` },
+    }, {
+        policy: true,
+        // Notes in the frame what was there when the reader first set its own styles.
+        init: () => {
+            window.order = [];
+            document.addEventListener("load", (event) => {
+                if (event.target.localName === "link" && event.target.rel === "stylesheet") {
+                    window.order.push("sheets");
+                }
+            }, true);
+            new MutationObserver(() => {
+                if (!window.order.includes("layout") && document.getElementById("chek-reader-preferences")) {
+                    window.order.push("layout");
+                }
+            }).observe(document, { childList: true, subtree: true });
+        },
+    });
+    assert.deepEqual(await book.frame.evaluate(() => window.order), ["sheets", "layout"]);
+    await book.page.close();
+});
+
+test("a chapter whose frame couldn't be fetched says so, and opens when it's tried again", async () => {
+    const chapter = (name) => xhtml(`<p>${name}</p>`);
+    const book = await open({ "c1.xhtml": chapter("one"), "c2.xhtml": chapter("two"), "c3.xhtml": chapter("three") }, { policy: true });
+    const { page } = book;
+    const lose = (route) => route.abort();
+    await page.route("**/frame.html", lose);
+    await page.evaluate(() => view.next());
+    await assert.rejects(page.evaluate(() => view.next()), /couldn't be loaded/);
+    assert.equal(await page.evaluate(() => window.heard.place.locator.href), "c2.xhtml");
+    await page.unroute("**/frame.html", lose);
+    await page.evaluate(() => view.next());
+    assert.equal(await page.evaluate(() => window.heard.place.locator.href), "c3.xhtml");
+    await page.close();
+});

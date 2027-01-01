@@ -31,8 +31,14 @@ class Slot {
         this.frame.setAttribute("title", "Book page");
         this.frame.className = "chek-book-frame";
         this.frame.src = frameUrl;
-        this.ready = new Promise((resolve) => {
+        this.ready = new Promise((resolve, reject) => {
             this.loaded = resolve;
+            // The browser says a page that couldn't be fetched has loaded
+            // too, so only the frame's own word counts. Without this, one
+            // lost request would hold up every page turn after it.
+            const fail = () => reject(new Error("This part of the book couldn't be loaded. Check your connection and try again."));
+            this.frame.addEventListener("load", () => setTimeout(fail, loadGrace), { once: true });
+            setTimeout(fail, callTimeout);
         });
         container.appendChild(this.frame);
     }
@@ -45,6 +51,9 @@ class Slot {
 const maximumSlots = 3;
 // A frame that doesn't answer in this long has failed.
 const callTimeout = 20_000;
+// A frame says it's ready before its page has finished loading, but the two
+// reach the reader separately.
+const loadGrace = 1_000;
 const styles = `
 .chek-book { overflow: hidden; outline: none; }
 .chek-book-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; visibility: hidden; background: transparent; }

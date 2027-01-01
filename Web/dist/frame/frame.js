@@ -637,6 +637,7 @@ return { rewriteCss };
         const parsed = new DOMParser().parseFromString(request.markup, request.xml ? "application/xhtml+xml" : "text/html");
         clean(parsed);
         const root = document.importNode(rootOf(parsed), true);
+        const styled = stylesRead(root);
         document.replaceChild(root, document.documentElement);
         let head = document.head;
         if (!head) {
@@ -662,6 +663,23 @@ return { rewriteCss };
             script.onerror = () => reject(new Error("reader.js couldn't be loaded next to the frame."));
             head.appendChild(script);
         });
+        await styled;
+    }
+    /**
+     * Resolves once the style sheets `root` links to are read. Pages laid
+     * out before that are laid out without them, and the place the book
+     * opens at then lands on another page when they come.
+     */
+    function stylesRead(root) {
+        const links = Array.from(root.querySelectorAll("link[href]"))
+            // The browser never reads the others, so it never says it has.
+            .filter((link) => link instanceof HTMLLinkElement && !link.disabled && /^(text\/css\s*(;|$)|$)/i.test(link.type.trim()));
+        const read = links.map((link) => new Promise((resolve) => {
+            link.addEventListener("load", () => resolve());
+            link.addEventListener("error", () => resolve());
+        }));
+        // They're in memory, so one that takes longer than this isn't coming.
+        return Promise.race([Promise.all(read), new Promise((resolve) => setTimeout(resolve, 2000))]);
     }
     async function call(request) {
         const reader = globalThis.chekReader;
