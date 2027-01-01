@@ -226,6 +226,13 @@ xcodebuild test -scheme ChekReader-Package -destination 'platform=macOS'
 open Examples/ChekReaderDemo/ChekReaderDemo.xcodeproj       # demo app
 ```
 
+On Linux, `swift test` also needs `libarchive-dev`, for the archives add-on. With Docker and no Swift of your own:
+
+```sh
+docker run --rm -v "$PWD":/work -w /work swift:6.4-noble \
+  sh -c "apt-get update && apt-get install -y libarchive-dev && swift test"
+```
+
 The page layout script is TypeScript in `Scripts/Reader`, compiled into `Sources/ChekReaderNavigator/Resources/reader.js`, which is committed so the package builds without Node. After changing the script, rebuild it and run its browser tests:
 
 ```sh
