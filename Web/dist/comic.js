@@ -5,6 +5,7 @@
 // the positions it reports.
 import { looksLikeStrip, turn } from "./flow.js";
 import { ScrollHold } from "./hold.js";
+import { typedPicture } from "./image.js";
 import { comicLocator, comicPageIndex } from "./locator.js";
 import { nextScreen, previousScreen, screenPages, screenStart } from "./spreads.js";
 import { adoptStyles } from "./styles.js";
@@ -234,7 +235,9 @@ export class ComicView {
             return pending;
         const signal = this.controller.signal;
         pending = (async () => {
-            const blob = await this.source.load(index, signal);
+            // The type is read from the bytes: the source's own could name
+            // a document, which would run as the app's if its URL were opened.
+            const blob = await typedPicture(await this.source.load(index, signal));
             const url = URL.createObjectURL(blob);
             const image = new Image();
             image.src = url;
@@ -249,7 +252,10 @@ export class ComicView {
                 URL.revokeObjectURL(url);
                 throw signal.reason;
             }
-            const page = { url, width: image.naturalWidth, height: image.naturalHeight, type: blob.type || "image/jpeg" };
+            // A picture of a kind typedPicture doesn't name still shows, and
+            // its locator calls it what locators call a page by default.
+            const type = blob.type === "application/octet-stream" ? "image/jpeg" : blob.type;
+            const page = { url, width: image.naturalWidth, height: image.naturalHeight, type };
             this.loaded.set(index, page);
             return page;
         })();

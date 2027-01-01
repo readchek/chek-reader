@@ -287,10 +287,12 @@ const pdf = await PdfDocument.open(file, { worker: "/pdfjs/pdf.worker.min.mjs", 
 const view = new ComicView(element, pdf, events, { flow: "paged" }, savedLocator)
 ```
 
-Each part of a book opens in an iframe sandboxed with `allow-scripts` only, so it has no access to your app's origin, storage or cookies. Scripts in the book are removed before it opens. The frame's files are in `Web/dist/frame`. Serve them from your app's origin at the `frameUrl` you pass, and give that path its own content security policy, since book styles are inline:
+Each part of a book opens in an iframe sandboxed with `allow-scripts` only, so it has no access to your app's origin, storage or cookies. The frame cleans the page it's about to show: scripts, event handlers, frames, forms' targets and anything else that could run, leave the page or load from outside the book are removed, and links are passed to your app instead of followed. `externalLink` is only called for `http`, `https`, `mailto` and `tel` links.
+
+The frame's files are in `Web/dist/frame`. Serve them from your app's origin at the `frameUrl` you pass. The frame adds a content security policy of its own, so nothing a book wrote runs or loads even if the cleaning missed it. Send the same policy as a header on that path too, since only a header can say who may frame the page. Name your app's origin beside `'self'`, because WebKit on Linux doesn't take `'self'` for the origin inside the sandboxed frame and shows an empty book:
 
 ```
-default-src 'none'; script-src 'self'; style-src 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
+default-src 'none'; script-src 'self' https://your-app.example; style-src 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
 ```
 
 Position the element you pass to `ComicView` or `BookView` and give it a size. The views fill it.

@@ -20,7 +20,7 @@ test("hrefs outside the publication resolve to nothing", () => {
 test("CSS references are rewritten, and data URLs are left alone", () => {
     const css = `@import "base.css"; a { background: url( 'img/x.png' ) } b { src: url(data:font/woff2;base64,AA) }`;
     const rewritten = rewriteCss(css, (href) => (href === "base.css" ? "chek:base" : href.startsWith("img/") ? "chek:x" : null));
-    assert.equal(rewritten, `@import "chek:base"; a { background: url("chek:x") } b { src: url(data:font/woff2;base64,AA) }`);
+    assert.equal(rewritten, `@import "chek:base"; a { background: url( "chek:x" ) } b { src: url("data:font/woff2;base64,AA") }`);
     assert.equal(rewriteCss("a { b: url(../../out.png) }", () => null), `a { b: url("about:invalid") }`);
 });
 

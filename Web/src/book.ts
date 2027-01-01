@@ -85,7 +85,7 @@ export interface BookEvents {
      * or chapter. Only an end that was given can be left through.
      */
     leave(toward: Edge): void;
-    /** A link out of the book, to open elsewhere. */
+    /** A link out of the book, to open elsewhere. Only `http`, `https`, `mailto` and `tel` links are passed on. */
     externalLink(url: string): void;
     /**
      * A key pressed on the book's page that the reader doesn't use, such as
@@ -118,7 +118,6 @@ interface PageState {
 }
 
 type FrameMessage =
-    | { type: "ready" }
     | { type: "reply"; id: number; result?: unknown; error?: string }
     | { type: "link"; href: string; external: boolean }
     | { type: "key"; key: string }
@@ -127,6 +126,8 @@ type FrameMessage =
 
 class Slot {
     readonly frame: HTMLIFrameElement;
+    /** The channel to the frame's page, once it has said it's ready. */
+    port: MessagePort | undefined;
     resource: number;
     state: PageState | undefined;
     ready: Promise<void>;
@@ -147,6 +148,11 @@ class Slot {
             this.loaded = resolve;
         });
         container.appendChild(this.frame);
+    }
+
+    remove(): void {
+        this.port?.close();
+        this.frame.remove();
     }
 }
 
@@ -309,7 +315,7 @@ export class BookView {
         this.ends.before?.remove();
         this.ends.after?.remove();
         for (const slot of this.slots) {
-            slot.frame.remove();
+            slot.remove();
             for (const reply of slot.replies.values()) {
                 reply.reject(new Error("The book was closed."));
             }
@@ -569,7 +575,7 @@ export class BookView {
             slot = this.slots
                 .filter((candidate) => candidate !== this.current)
                 .reduce((far, candidate) => Math.abs(candidate.resource - center) > Math.abs(far.resource - center) ? candidate : far);
-            slot.frame.remove();
+            slot.remove();
             for (const reply of slot.replies.values()) {
                 reply.reject(new Error("The frame was reused."));
             }
@@ -631,20 +637,35 @@ export class BookView {
                     reject(error);
                 },
             });
-            slot.frame.contentWindow?.postMessage({ ...message, id }, "*");
+            slot.port?.postMessage({ ...message, id });
         });
     }
 
+    // A frame's window says one thing, once: that its page is ready. The
+    // reader answers with one end of a channel, and everything else goes
+    // through it. The frame's origin is opaque, so a message to its window
+    // can't name who may read it, and a message from its window can't show
+    // which page sent it. The channel belongs to the page that was there
+    // at the start: a page the frame was taken to instead is never sent a
+    // chapter, and nothing it says is heard.
     private readonly receive = (event: MessageEvent) => {
         const slot = this.slots.find((candidate) => candidate.frame.contentWindow === event.source);
-        const data = event.data as ({ chekFrame?: boolean } & FrameMessage) | null;
-        if (!slot || !data?.chekFrame) {
+        const data = event.data as { chekFrame?: boolean; type?: string } | null;
+        if (!slot || slot.port || !data?.chekFrame || data.type !== "ready") {
+            return;
+        }
+        const channel = new MessageChannel();
+        slot.port = channel.port1;
+        channel.port1.onmessage = (message) => this.heard(slot, message.data as FrameMessage | null);
+        slot.frame.contentWindow?.postMessage({ chek: "connect" }, "*", [channel.port2]);
+        slot.loaded();
+    };
+
+    private heard(slot: Slot, data: FrameMessage | null) {
+        if (!data) {
             return;
         }
         switch (data.type) {
-            case "ready":
-                slot.loaded();
-                break;
             case "reply": {
                 const reply = slot.replies.get(data.id);
                 slot.replies.delete(data.id);
@@ -656,11 +677,13 @@ export class BookView {
                 break;
             }
             case "link":
-                if (slot === this.current) {
-                    if (data.external) {
-                        this.events.externalLink?.(data.href);
-                    } else {
+                if (slot === this.current && typeof data.href === "string") {
+                    if (!data.external) {
                         void this.goToHref(data.href);
+                    } else if (/^(https?|mailto|tel):/i.test(data.href)) {
+                        // Never `javascript:` or `data:`, which an app
+                        // that opened them would run as its own.
+                        this.events.externalLink?.(data.href);
                     }
                 }
                 break;
@@ -680,7 +703,7 @@ export class BookView {
                 this.input(slot, data.message);
                 break;
         }
-    };
+    }
 
     // MARK: Input
 

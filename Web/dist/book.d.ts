@@ -60,7 +60,7 @@ export interface BookEvents {
      * or chapter. Only an end that was given can be left through.
      */
     leave(toward: Edge): void;
-    /** A link out of the book, to open elsewhere. */
+    /** A link out of the book, to open elsewhere. Only `http`, `https`, `mailto` and `tel` links are passed on. */
     externalLink(url: string): void;
     /**
      * A key pressed on the book's page that the reader doesn't use, such as
@@ -154,6 +154,7 @@ export declare class BookView {
     private call;
     private request;
     private readonly receive;
+    private heard;
     private input;
     private keyStep;
     private readonly keydown;

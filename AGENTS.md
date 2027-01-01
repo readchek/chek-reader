@@ -58,7 +58,8 @@ Before you push, build and test whatever you changed. If your environment can't 
 ## Gotchas
 
 - `Sources/ChekReaderNavigator/Resources/reader.js` and `Web/dist` are build output that's committed. Edit the TypeScript, rebuild and commit both; CI fails when they differ.
-- The tests in `Scripts/Reader` run in real browsers. They need `npx playwright install --with-deps webkit chromium` once (on Linux, WebKit needs system packages), and `READER_BROWSER` picks one. The Reader script workflow skips draft pull requests, so run them yourself.
+- The tests in `Scripts/Reader` run in real browsers. They need `npx playwright install --with-deps webkit chromium` once (on Linux, WebKit needs system packages), and `READER_BROWSER` picks one. The Reader script workflow skips draft pull requests, so run them yourself. `test/frame.test.mjs` there opens hostile books with the committed `Web/dist`, so rebuild `Web/dist` and run it after changing `Web/src/frame`, `prepare.ts`, `css.ts` or `book.ts`.
+- `Web/src/css.ts` is compiled twice: as a module, and into the front of `Web/dist/frame/frame.js` by `Web/scripts/frame.mjs`, because the frame's script can't import. Keep it free of imports.
 - Linux CI runs in `swift:6.4-noble` with `libarchive-dev`. Run that image to reproduce it from a machine without Linux.
 - The apps pin this package: the iOS app to a release tag, the web app to a commit, and Android keeps its own copy of `Web/dist`. A fix reaches them only when each pin moves.
 - A release is only a tag, made by the Release workflow. Ask a maintainer before running it.
