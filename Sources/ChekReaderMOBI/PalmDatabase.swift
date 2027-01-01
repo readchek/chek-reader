@@ -13,9 +13,6 @@ struct PalmDatabase: Sendable {
     /// Where each record starts and ends, relative to the file's start.
     private let ranges: [Range<Int>]
 
-    /// The database's type and creator, such as `BOOK` and `MOBI`.
-    let typeAndCreator: String
-
     var recordCount: Int { ranges.count }
 
     init(_ data: Data, limits: ReaderLimits) throws(ReaderError) {
@@ -24,7 +21,6 @@ struct PalmDatabase: Sendable {
         }
         self.data = data
         let header = BigEndianBytes([UInt8](data.prefix(Self.headerLength)), name: "Palm database header")
-        typeAndCreator = String(decoding: try header.bytes(at: 60, count: 8), as: UTF8.self)
         let count = Int(try header.uint16(at: 76))
         guard count > 0 else {
             throw .malformed(reason: "The MOBI file has no records.")
@@ -77,11 +73,5 @@ struct PalmDatabase: Sendable {
         let range = ranges[index]
         let end = min(range.upperBound, range.lowerBound + count)
         return [UInt8](data[data.startIndex + range.lowerBound..<data.startIndex + end])
-    }
-
-    /// The length of record `index`, or 0 when there's no such record.
-    func length(ofRecord index: Int) -> Int {
-        guard index >= 0, index < ranges.count else { return 0 }
-        return ranges[index].count
     }
 }

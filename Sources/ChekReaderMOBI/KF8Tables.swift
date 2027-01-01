@@ -17,8 +17,6 @@ enum KF8Tables {
         /// Where the fragment goes, as a position in the rebuilt text: the
         /// skeleton's start plus the offset into the skeleton as built so far.
         let insertPosition: Int
-        /// The file the fragment belongs to.
-        let fileNumber: Int
         let length: Int
     }
 
@@ -42,8 +40,8 @@ enum KF8Tables {
         return skeletons
     }
 
-    /// Fragment entries: the name is the insert position in decimal, tag 3
-    /// the file number, and tag 6 the start and length.
+    /// Fragment entries: the name is the insert position in decimal, and
+    /// tag 6 the start and length.
     static func fragments(_ index: MOBIIndex) throws(ReaderError) -> [Fragment] {
         var fragments: [Fragment] = []
         for entry in index.entries {
@@ -52,7 +50,7 @@ enum KF8Tables {
             else {
                 throw .malformed(reason: "A KF8 fragment entry is missing its insert position or length.")
             }
-            fragments.append(Fragment(insertPosition: insertPosition, fileNumber: entry.value(3) ?? 0, length: length))
+            fragments.append(Fragment(insertPosition: insertPosition, length: length))
         }
         return fragments
     }

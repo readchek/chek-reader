@@ -5,14 +5,6 @@ enum MOBITextEncoding: Sendable, Equatable {
     /// UTF-8, which every KF8 book and most recent MOBI books use.
     case utf8
 
-    /// The name to declare in markup.
-    var charsetName: String {
-        switch self {
-        case .cp1252: "windows-1252"
-        case .utf8: "utf-8"
-        }
-    }
-
     /// Decodes `bytes`, replacing anything invalid with U+FFFD.
     func decode(_ bytes: some Collection<UInt8>) -> String {
         switch self {

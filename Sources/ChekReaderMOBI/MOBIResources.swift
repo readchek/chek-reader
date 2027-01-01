@@ -65,11 +65,6 @@ struct MOBIResources: Sendable {
         byNumber[number]?.path
     }
 
-    /// Every resource, in record order.
-    var all: [Resource] {
-        byNumber.keys.sorted().compactMap { byNumber[$0] }
-    }
-
     /// `number` padded to four digits, as KindleUnpack names resources.
     static func name(_ number: Int) -> String {
         let digits = String(number)

@@ -71,14 +71,12 @@ struct FB2Renderer {
             wrap(node, in: "div", class: node.name, id: id, depth: depth, into: &out)
         case "emphasis":
             wrap(node, in: "em", id: id, depth: depth, into: &out)
-        case "strong", "sub", "sup", "code":
+        case "strong", "sub", "sup", "code", "table", "tr":
             wrap(node, in: node.name, id: id, depth: depth, into: &out)
         case "strikethrough":
             wrap(node, in: "del", id: id, depth: depth, into: &out)
         case "style":
             wrap(node, in: "span", id: id, depth: depth, into: &out)
-        case "table", "tr":
-            wrap(node, in: node.name, id: id, depth: depth, into: &out)
         case "td", "th":
             out += "<\(node.name)\(id)\(spans(of: node))>"
             renderChildren(of: node, depth: depth, into: &out)

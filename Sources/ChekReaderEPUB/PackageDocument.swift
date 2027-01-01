@@ -16,7 +16,6 @@ struct PackageDocument {
         let properties: Set<String>
     }
 
-    var version: String?
     var metadata = Publication.Metadata()
     /// The manifest, in document order.
     var manifest: [Item] = []
@@ -28,10 +27,6 @@ struct PackageDocument {
     /// EPUB 2 guide references, used as landmarks when there's no nav document.
     var guide: [Link] = []
     var warnings: [PublicationWarning] = []
-
-    func item(id: String) -> Item? {
-        manifest.first { $0.id == id }
-    }
 }
 
 extension PackageDocument {
@@ -49,8 +44,6 @@ extension PackageDocument {
         guard root.name == "package" else {
             throw .malformed(reason: "\(path) isn't an EPUB package document.")
         }
-        version = root.attribute("version")
-
         let metadataElement = root.firstElement(named: "metadata")
         // EPUB 2 files sometimes wrap Dublin Core in a nested dc-metadata element.
         let entries = metadataElement.map(Self.flatten) ?? []
@@ -149,7 +142,6 @@ extension PackageDocument {
 
         coverReference = globalMetas.first { $0.property == "cover" }?.value
 
-        // Manifest.
         for element in root.firstElement(named: "manifest")?.elements(named: "item") ?? [] {
             guard let id = element.attribute("id"), let href = element.attribute("href") else {
                 warnings.append(PublicationWarning("A manifest item without an id or href was skipped.", href: path))
@@ -167,7 +159,6 @@ extension PackageDocument {
             ))
         }
 
-        // Spine.
         let spineElement = root.firstElement(named: "spine")
         ncxID = spineElement?.attribute("toc")
         switch spineElement?.attribute("page-progression-direction") {

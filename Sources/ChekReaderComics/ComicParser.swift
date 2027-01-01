@@ -68,15 +68,10 @@ package struct ComicParser {
 
     /// A publication for pages an app streams one at a time.
     static func parse(pages source: any PageSource, limits: ReaderLimits) async throws(ReaderError) -> Publication {
-        let count: Int
-        do {
-            count = try await source.pageCount()
-        } catch let error as ReaderError {
-            throw error
-        } catch is CancellationError {
-            throw .cancelled
-        } catch {
-            throw .network(reason: "The page source couldn't say how many pages it has: \(error.localizedDescription)")
+        let count = try await ReaderError.wrapping {
+            try await source.pageCount()
+        } otherwise: { error in
+            .network(reason: "The page source couldn't say how many pages it has: \(error.localizedDescription)")
         }
         guard count > 0 else {
             throw .malformed(reason: "The page source has no pages.")

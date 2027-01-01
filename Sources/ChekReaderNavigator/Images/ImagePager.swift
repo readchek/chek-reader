@@ -22,7 +22,7 @@ struct ImagePagerView: UIViewControllerRepresentable {
 
 /// The page view controller and the pages it turns.
 final class ImagePagerController: UIPageViewController, UIPageViewControllerDataSource, UIPageViewControllerDelegate, ImagePaging {
-    private let navigator: ImageNavigator
+    fileprivate let navigator: ImageNavigator
     private let isCurl: Bool
     /// The pages the app gave the publication's ends, if any.
     private var edgePages: ReaderEdgePages?
@@ -120,8 +120,6 @@ final class ImagePagerController: UIPageViewController, UIPageViewControllerData
         }
     }
 
-    fileprivate var navigatorForPages: ImageNavigator { navigator }
-
     private var currentIndex: Int? {
         (viewControllers?.first as? ImagePageController)?.index
     }
@@ -205,15 +203,9 @@ final class ImagePagerController: UIPageViewController, UIPageViewControllerData
     }
 
     func turnOutside(forward: Bool) -> Bool {
-        guard let current = currentSlot else { return false }
-        switch current {
-        case .page:
-            // Only from the last page on, or the first back.
-            guard case .outside? = slot(from: current, forward: forward) else { return false }
-        case .outside:
-            break
-        }
-        guard let target = slot(from: current, forward: forward) else { return false }
+        guard let current = currentSlot, let target = slot(from: current, forward: forward) else { return false }
+        // Only from the last page on, or the first back.
+        if case .page = current, case .page = target { return false }
         show(target, animated: true)
         return true
     }
@@ -328,14 +320,6 @@ final class ImagePagerController: UIPageViewController, UIPageViewControllerData
 
     // MARK: - Pages
 
-    fileprivate func image(at index: Int) async -> CGImage? {
-        await navigator.image(at: index)
-    }
-
-    fileprivate func zoomedImage(at index: Int, maxPixelSize: Int) async -> CGImage? {
-        await navigator.image(at: index, maxPixelSize: maxPixelSize)
-    }
-
     /// Turns for a tap at the side, or shows the controls for one in the middle.
     fileprivate func tapped(at point: CGPoint, in width: CGFloat) {
         let x = point.x / max(width, 1)
@@ -425,16 +409,16 @@ private final class ImagePageController: UIViewController, UIScrollViewDelegate 
         spinner.startAnimating()
         Task { [weak self] in
             guard let self else { return }
-            guard var image = await pager?.image(at: index) else {
+            guard var image = await pager?.navigator.image(at: index) else {
                 spinner.stopAnimating()
                 failure.isHidden = false
                 return
             }
-            if let partner, let second = await pager?.image(at: partner) {
+            if let partner, let second = await pager?.navigator.image(at: partner) {
                 // The two pages drawn as one, so zooming and panning treat
                 // the spread as the single picture it reads as. Right to
                 // left, the earlier page is on the right.
-                let rightToLeft = pager?.navigatorForPages.isRightToLeft ?? false
+                let rightToLeft = pager?.navigator.isRightToLeft ?? false
                 image = await PageSpread.compose(left: rightToLeft ? second : image, right: rightToLeft ? image : second) ?? image
                 // The sharper zoom image is per page; the spread keeps
                 // what it has.
@@ -511,7 +495,7 @@ private final class ImagePageController: UIViewController, UIScrollViewDelegate 
         requestedZoomImage = true
         let pixels = Int(max(view.bounds.width, view.bounds.height) * traitCollection.displayScale * scrollView.maximumZoomScale)
         Task { [weak self] in
-            guard let self, let sharper = await pager?.zoomedImage(at: index, maxPixelSize: min(pixels, 8192)) else { return }
+            guard let self, let sharper = await pager?.navigator.image(at: index, maxPixelSize: min(pixels, 8192)) else { return }
             let scale = imageView.image?.scale ?? traitCollection.displayScale
             let fitted = imageView.image?.size ?? .zero
             // The same page drawn at more pixels, so the view's size stays.

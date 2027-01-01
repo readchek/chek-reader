@@ -51,7 +51,8 @@ enum MOBIParser {
         // A joint file's MOBI 6 resources end at the KF8 boundary.
         let end = header.exth.integer(EXTH.Tag.kf8Boundary)
             .flatMap { MOBIHeader.record($0, partStart: 0, recordCount: database.recordCount) } ?? database.recordCount
-        let resources = try loadResources(database, firstImage: header.firstImageIndex, partStart: 0, end: end, limits: limits)
+        let firstImage = MOBIHeader.record(header.firstImageIndex, partStart: 0, recordCount: database.recordCount)
+        let resources = try loadResources(database, first: firstImage, end: end, limits: limits)
         warnings += resources.warnings.map { PublicationWarning($0) }
         try ReaderError.checkCancellation()
 
@@ -192,17 +193,6 @@ enum MOBIParser {
 
     // MARK: - Shared
 
-    private static func loadResources(
-        _ database: PalmDatabase,
-        firstImage: UInt32,
-        partStart: Int,
-        end: Int,
-        limits: ReaderLimits
-    ) throws(ReaderError) -> MOBIResources {
-        let first = MOBIHeader.record(firstImage, partStart: partStart, recordCount: database.recordCount)
-        return try loadResources(database, first: first, end: end, limits: limits)
-    }
-
     private static func loadResources(_ database: PalmDatabase, first: Int?, end: Int, limits: ReaderLimits) throws(ReaderError) -> MOBIResources {
         guard let first, first > 0 else { return MOBIResources() }
         return try MOBIResources(database, first: first, end: end, limits: limits)
@@ -272,7 +262,7 @@ enum MOBIParser {
         metadata.published = strings(EXTH.Tag.published).first
         metadata.identifier = strings(EXTH.Tag.isbn).first
             ?? strings(EXTH.Tag.asin).first
-            ?? "urn:sha1:" + SHA1.digest(Data(record0)).map { String($0, radix: 16).leftPadded(to: 2) }.joined()
+            ?? "urn:sha1:" + SHA1.digest(Data(record0)).map { String(format: "%02x", $0) }.joined()
         metadata.languages = strings(EXTH.Tag.language)
         if metadata.languages.isEmpty, let language = MOBILanguage.tag(forLocale: header.locale) {
             metadata.languages = [language]
@@ -286,12 +276,5 @@ enum MOBIParser {
             metadata.layout = .fixed
         }
         return metadata
-    }
-}
-
-extension String {
-    /// The string with zeros before it, up to `length` characters.
-    fileprivate func leftPadded(to length: Int) -> String {
-        String(repeating: "0", count: max(0, length - count)) + self
     }
 }

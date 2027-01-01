@@ -122,8 +122,6 @@ export declare class ComicView {
     setOptions(options: Partial<ComicOptions>): void;
     /** Shows the page at `index`, from 0. */
     goTo(index: number): void;
-    /** Whether something shows before the first page or after the last. */
-    private get edges();
     private turnPaged;
     /** Whether a key is held down, repeating. Holding one turns pages but never leaves them. */
     private held;

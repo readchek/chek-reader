@@ -147,9 +147,6 @@ import Testing
         let error = await #expect(throws: ReaderError.self) {
             try await open(book.fixture.data())
         }
-        guard case .malformed = error else {
-            Issue.record("Expected a malformed error, got \(String(describing: error))")
-            return
-        }
+        #expect(error?.malformedReason != nil, "Got \(String(describing: error))")
     }
 }

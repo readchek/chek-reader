@@ -228,10 +228,7 @@ import Testing
             let error = await #expect(throws: ReaderError.self) {
                 try await open(data.prefix(length))
             }
-            guard case .malformed = error else {
-                Issue.record("Expected a malformed error for \(length) bytes, got \(String(describing: error))")
-                continue
-            }
+            #expect(error?.malformedReason != nil, "Expected a malformed error for \(length) bytes, got \(String(describing: error))")
         }
     }
 
@@ -243,10 +240,7 @@ import Testing
             let error = await #expect(throws: ReaderError.self) {
                 try await open(data)
             }
-            guard case .malformed = error else {
-                Issue.record("Expected a malformed error for offset \(offset), got \(String(describing: error))")
-                continue
-            }
+            #expect(error?.malformedReason != nil, "Expected a malformed error for offset \(offset), got \(String(describing: error))")
         }
     }
 
@@ -262,10 +256,7 @@ import Testing
         let error = await #expect(throws: ReaderError.self) {
             try await open(data)
         }
-        guard case .malformed = error else {
-            Issue.record("Expected a malformed error, got \(String(describing: error))")
-            return
-        }
+        #expect(error?.malformedReason != nil, "Got \(String(describing: error))")
     }
 
     @Test func enforcesLimits() async {
