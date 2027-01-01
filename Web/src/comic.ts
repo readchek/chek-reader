@@ -118,6 +118,7 @@ const styles = `
 .chek-comic-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; transform-origin: 0 0; }
 .chek-comic[data-direction="rtl"] .chek-comic-stage { flex-direction: row-reverse; }
 .chek-comic-stage > img { display: block; min-width: 0; max-height: 100%; object-fit: contain; -webkit-user-drag: none; }
+.chek-comic-stage > img:not([src]) { opacity: 0; }
 .chek-comic-stage[data-pages="1"] > img { max-width: 100%; }
 .chek-comic-stage[data-pages="2"] > img { max-width: 50%; }
 .chek-comic-stage[data-pages="2"] > img:first-child { object-position: right; }
@@ -154,6 +155,8 @@ export class ComicView {
     private readonly controller = new AbortController();
     private start = 0;
     private flow: "paged" | "scrolled" = "paged";
+    /** Whether the pages' sizes are still being asked for, so there's no telling yet how they read. */
+    private deciding = false;
     private stage?: HTMLDivElement;
     private strip?: HTMLDivElement;
     private observer?: IntersectionObserver;
@@ -248,7 +251,9 @@ export class ComicView {
     goTo(index: number) {
         if (this.source.count === 0) return;
         const target = Math.min(Math.max(Math.round(index), 0), this.source.count - 1);
-        if (this.flow === "scrolled") {
+        if (this.deciding) {
+            this.start = target;
+        } else if (this.flow === "scrolled") {
             this.opened.release();
             this.slots[target]?.scrollIntoView({ block: "start" });
             this.start = target;
@@ -259,6 +264,7 @@ export class ComicView {
     }
 
     private turnPaged(direction: 1 | -1): boolean {
+        if (this.deciding) return true;
         const count = this.source.count;
         const result = turn(
             { start: this.start, edge: this.edge },
@@ -411,9 +417,11 @@ export class ComicView {
         if (flow === "automatic") {
             // The page it opens at shows whichever way this goes.
             if (this.source.count > 0) this.load(this.start).catch(() => {});
+            this.deciding = true;
             flow = (await this.looksLikeWebtoon()) ? "scrolled" : "paged";
         }
         if (generation !== this.generation) return;
+        this.deciding = false;
         this.flow = flow;
         this.element.dataset.flow = flow;
         this.element.dataset.direction = this.options.direction;
@@ -463,6 +471,9 @@ export class ComicView {
 
     private relayout(force = false) {
         this.element.dataset.direction = this.options.direction;
+        // The first size comes before the pages' own do. Laid out now, a
+        // webtoon in a wide window would be taken for pages.
+        if (this.deciding) return;
         if (this.flow === "scrolled") this.opened.restore();
         if (this.flow !== "paged") return;
         const spreads = this.wantsSpreads();

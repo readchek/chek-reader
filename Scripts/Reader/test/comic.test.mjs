@@ -19,8 +19,8 @@ after(async () => {
 });
 
 /** Opens 12 pages of `width` by `height` whose loads wait for `window.answer(index)`. */
-async function open({ width, height, sizes, start = 0 }) {
-    const page = await browser.newPage({ viewport: { width: 400, height: 600 } });
+async function open({ width, height, sizes, start = 0, viewport = { width: 400, height: 600 } }) {
+    const page = await browser.newPage({ viewport });
     await page.route("**/*", async (route) => {
         const { pathname, protocol } = new URL(route.request().url());
         if (protocol === "blob:") {
@@ -49,7 +49,9 @@ async function open({ width, height, sizes, start = 0 }) {
             },
             ...(sizes ? { size: async () => ({ width, height }) } : {}),
         };
-        window.view = new ComicView(document.getElementById("comic"), source, {}, {}, start);
+        window.flows = [];
+        const location = () => queueMicrotask(() => window.flows.push(window.view.currentFlow));
+        window.view = new ComicView(document.getElementById("comic"), source, { location }, {}, start);
     }, { width, height, sizes, start });
     return page;
 }
@@ -84,5 +86,17 @@ test("a strip whose page sizes are known scrolls, each page at its own shape bef
         return Math.round(box.height / box.width);
     });
     assert.equal(shape, 4);
+    await page.close();
+});
+
+test("a strip opened in a window wide enough for two pages is never taken for pages", async () => {
+    const page = await open({ width: 100, height: 400, sizes: false, viewport: { width: 900, height: 600 } });
+    await page.waitForFunction(() => window.asked.length === 6);
+    // Two frames, so the view has been told its size.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    assert.equal(await page.evaluate(() => document.querySelector(".chek-comic-stage")), null);
+    await page.evaluate(() => [0, 1, 2, 3, 4, 5].forEach(window.answer));
+    await page.waitForSelector(".chek-comic-strip");
+    assert.deepEqual(await page.evaluate(() => [...new Set(window.flows)]), ["scrolled"]);
     await page.close();
 });

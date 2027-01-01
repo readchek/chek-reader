@@ -42,6 +42,7 @@ export class PdfDocument {
                 cMapUrl: files.cMaps,
                 cMapPacked: true,
                 standardFontDataUrl: files.standardFonts,
+                wasmUrl: files.decoders,
             }).promise;
         }
         catch (error) {

@@ -20,6 +20,11 @@ export interface PdfFiles {
     cMaps?: string;
     /** The folder holding `pdfjs-dist/standard_fonts`, ending in `/`, for PDFs that use the standard fonts without embedding them. */
     standardFonts?: string;
+    /**
+     * The folder holding `pdfjs-dist/wasm`, ending in `/`. Scanned PDFs often keep their pages as
+     * JBIG2, fax or JPEG 2000 pictures. pdf.js reads those with these files and leaves them blank without.
+     */
+    decoders?: string;
 }
 
 /** The PDF can't be opened, such as when it's damaged or needs a password. */
@@ -51,6 +56,7 @@ export class PdfDocument implements PageSource {
                 cMapUrl: files.cMaps,
                 cMapPacked: true,
                 standardFontDataUrl: files.standardFonts,
+                wasmUrl: files.decoders,
             }).promise;
         } catch (error) {
             const name = error instanceof Error ? error.name : "";
