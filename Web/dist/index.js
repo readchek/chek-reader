@@ -6,6 +6,8 @@ export { nextScreen, previousScreen, screenPages, screenStart } from "./spreads.
 export { looksLikeStrip, turn } from "./flow.js";
 export { ComicView, } from "./comic.js";
 export { DrmError, Epub, EpubError } from "./epub.js";
+export { FictionBook, FictionBookError } from "./fb2.js";
 export { TextBook } from "./text.js";
+export { XmlError } from "./xml.js";
 export { BookView, defaultBookPreferences, } from "./book.js";
 export { ZipError } from "./zip.js";

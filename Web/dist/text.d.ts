@@ -1,15 +1,7 @@
-import type { BookMetadata, Publication, ReadingOrderItem, TocItem } from "./publication.js";
-/** A converted document: its path and XHTML. */
-export interface TextDocument {
-    href: string;
-    xhtml: string;
-}
+import { MemoryBook } from "./memory.js";
+export type { TextDocument } from "./memory.js";
 /** Plain text or Markdown, opened as a publication of XHTML documents. */
-export declare class TextBook implements Publication {
-    readonly metadata: BookMetadata;
-    readonly toc: TocItem[];
-    private readonly resources;
-    readonly readingOrder: ReadingOrderItem[];
+export declare class TextBook extends MemoryBook {
     private constructor();
     /**
      * Opens plain text. Headings such as "Chapter 12" or "PART TWO" split it
@@ -23,11 +15,6 @@ export declare class TextBook implements Publication {
      * their description, since the file is read on its own.
      */
     static markdown(file: Blob, fileName?: string): Promise<TextBook>;
-    resource(path: string): Promise<Blob>;
-    has(path: string): boolean;
-    typeOf(path: string): string;
-    indexOf(path: string): number;
-    get positionCount(): number;
 }
 /**
  * The text in `bytes`: by its byte order mark when it has one, else as
@@ -40,7 +27,7 @@ export declare function titleFromFileName(fileName: string | undefined): string 
 /** Escapes text for XHTML, dropping control characters XML doesn't allow. */
 export declare function escapeXhtml(text: string): string;
 /** A complete XHTML document around `body`, byte for byte as the Swift package's XHTML.document. */
-export declare function xhtmlDocument(title: string | undefined, language: string | undefined, body: string): string;
+export declare function xhtmlDocument(title: string | undefined, language: string | undefined, body: string, stylesheet?: string): string;
 /** The number of characters as Swift counts them, by grapheme cluster. */
 export declare function characterCount(text: string): number;
 export declare function partHref(prefix: string, index: number): string;
