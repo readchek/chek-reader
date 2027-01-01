@@ -5,9 +5,11 @@
 // same on every platform.
 
 import { renderMarkdown } from "./markdown.js";
-import type { BookMetadata, Publication, ReadingOrderItem, TocItem } from "./publication.js";
+import { MemoryBook, type TextDocument } from "./memory.js";
+import type { BookMetadata, TocItem } from "./publication.js";
 
-const xhtmlType = "application/xhtml+xml";
+export type { TextDocument } from "./memory.js";
+
 const stylesPath = "styles/text.css";
 
 // Sets only what plain text and Markdown can't, so the reader's themes and
@@ -27,29 +29,10 @@ p.plain { margin: 0 0 0.75em; }
 /** The characters in a part, when plain text has no chapter headings. */
 const partLength = 50_000;
 
-/** A converted document: its path and XHTML. */
-export interface TextDocument {
-    href: string;
-    xhtml: string;
-}
-
 /** Plain text or Markdown, opened as a publication of XHTML documents. */
-export class TextBook implements Publication {
-    private readonly resources = new Map<string, Blob>();
-    readonly readingOrder: ReadingOrderItem[];
-
-    private constructor(
-        readonly metadata: BookMetadata,
-        documents: TextDocument[],
-        readonly toc: TocItem[],
-    ) {
-        const encoder = new TextEncoder();
-        this.resources.set(stylesPath, new Blob([styles], { type: "text/css" }));
-        this.readingOrder = documents.map(({ href, xhtml }) => {
-            const bytes = encoder.encode(xhtml);
-            this.resources.set(href, new Blob([bytes], { type: xhtmlType }));
-            return { href, type: xhtmlType, fixed: false, positions: Math.max(1, Math.ceil(bytes.length / 1024)) };
-        });
+export class TextBook extends MemoryBook {
+    private constructor(metadata: BookMetadata, documents: TextDocument[], toc: TocItem[]) {
+        super(metadata, documents, toc, new Map([[stylesPath, new Blob([styles], { type: "text/css" })]]));
     }
 
     /**
@@ -70,30 +53,6 @@ export class TextBook implements Publication {
     static async markdown(file: Blob, fileName?: string): Promise<TextBook> {
         const { metadata, documents, toc } = renderMarkdown(decodeText(await file.arrayBuffer()), fileName);
         return new TextBook(metadata, documents, toc);
-    }
-
-    async resource(path: string): Promise<Blob> {
-        const blob = this.resources.get(path);
-        if (!blob) {
-            throw new Error(`The book has no resource at ${path}.`);
-        }
-        return blob;
-    }
-
-    has(path: string): boolean {
-        return this.resources.has(path);
-    }
-
-    typeOf(path: string): string {
-        return this.resources.get(path)?.type ?? "application/octet-stream";
-    }
-
-    indexOf(path: string): number {
-        return this.readingOrder.findIndex((item) => item.href === path);
-    }
-
-    get positionCount(): number {
-        return this.readingOrder.reduce((sum, item) => sum + item.positions, 0);
     }
 }
 
@@ -158,9 +117,14 @@ export function escapeXhtml(text: string): string {
 }
 
 /** A complete XHTML document around `body`, byte for byte as the Swift package's XHTML.document. */
-export function xhtmlDocument(title: string | undefined, language: string | undefined, body: string): string {
+export function xhtmlDocument(
+    title: string | undefined,
+    language: string | undefined,
+    body: string,
+    stylesheet = stylesPath,
+): string {
     const head = `<meta charset="utf-8"/><title>${escapeXhtml(title ?? "")}</title>`
-        + `<link rel="stylesheet" type="text/css" href="../${stylesPath}"/>`;
+        + `<link rel="stylesheet" type="text/css" href="../${stylesheet}"/>`;
     const lang = language ? ` lang="${escapeXhtml(language)}" xml:lang="${escapeXhtml(language)}"` : "";
     return `<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html>
