@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p .",
-    "test": "tsc -p . && node --test test/*.test.mjs"
+    "test": "tsc -p . && ls test/*.test.mjs > /dev/null && node --test test/*.test.mjs"
   },
   "devDependencies": {
     "playwright": "1.56.1",

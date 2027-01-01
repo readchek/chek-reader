@@ -25,7 +25,7 @@
   "sideEffects": false,
   "scripts": {
     "build": "tsc -p Web && node Web/scripts/frame.mjs",
-    "test": "npm run build && node --test Web/test/*.test.mjs"
+    "test": "npm run build && ls Web/test/*.test.mjs > /dev/null && node --test Web/test/*.test.mjs"
   },
   "peerDependencies": {
     "pdfjs-dist": "6.4.299"
