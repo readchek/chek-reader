@@ -5,7 +5,9 @@ export { comicLocator, comicPageIndex, pageHref, pdfHref, pdfLocator, pdfPageInd
 export { nextScreen, previousScreen, screenPages, screenStart } from "./spreads.js";
 export { looksLikeStrip, turn } from "./flow.js";
 export { ComicView, } from "./comic.js";
+export { pictureSize } from "./image.js";
 export { DrmError, Epub, EpubError } from "./epub.js";
 export { TextBook } from "./text.js";
-export { BookView, defaultBookPreferences, } from "./book.js";
+export { BookView, } from "./book.js";
+export { defaultBookPreferences } from "./preferences.js";
 export { ZipError } from "./zip.js";

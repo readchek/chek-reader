@@ -4,7 +4,7 @@
 // controls around it, decides what a tap in the middle does, and saves
 // the positions it reports.
 
-import { type Edge, looksLikeStrip, turn } from "./flow.js";
+import { type Edge, type PageSize, looksLikeStrip, turn } from "./flow.js";
 import { ScrollHold } from "./hold.js";
 import { typedPicture } from "./image.js";
 import { type Locator, comicLocator, comicPageIndex } from "./locator.js";
@@ -17,6 +17,14 @@ export interface PageSource {
     readonly count: number;
     /** The page's image. Called again after a failure, so it may retry. */
     load(index: number, signal: AbortSignal): Promise<Blob>;
+    /**
+     * A page's size in pixels, when the source can tell without loading the
+     * whole page, such as from the start of its file (see `pictureSize`).
+     * An `automatic` comic is opened by the sizes of a few pages, so with
+     * this it doesn't wait for all of them. Undefined when the size can't
+     * be told, and the page is loaded instead.
+     */
+    size?(index: number, signal: AbortSignal): Promise<PageSize | undefined>;
     /** The locator of a page, when the pages aren't a comic's, such as a PDF's. Comic locators by default. */
     locator?(index: number): Locator;
     /** The page a locator points at, read the way `locator` writes it. */
@@ -141,6 +149,8 @@ export class ComicView {
     private options: ComicOptions;
     private readonly pages = new Map<number, Promise<Loaded>>();
     private readonly loaded = new Map<number, Loaded>();
+    /** Sizes the source told without loading the page. */
+    private readonly sizes = new Map<number, PageSize>();
     private readonly controller = new AbortController();
     private start = 0;
     private flow: "paged" | "scrolled" = "paged";
@@ -402,7 +412,11 @@ export class ComicView {
         this.edge = null;
         this.resetZoom();
         let flow = this.options.flow;
-        if (flow === "automatic") flow = (await this.looksLikeWebtoon()) ? "scrolled" : "paged";
+        if (flow === "automatic") {
+            // The page it opens at shows whichever way this goes.
+            if (this.source.count > 0) this.load(this.start).catch(() => {});
+            flow = (await this.looksLikeWebtoon()) ? "scrolled" : "paged";
+        }
         if (generation !== this.generation) return;
         this.flow = flow;
         this.element.dataset.flow = flow;
@@ -425,8 +439,19 @@ export class ComicView {
         const count = this.source.count;
         const sample = [1, 2, 3, 4, 5].filter((index) => index < count);
         if (sample.length === 0) return false;
-        const sizes = await Promise.allSettled(sample.map((index) => this.load(index)));
+        const sizes = await Promise.allSettled(sample.map((index) => this.sizeOf(index)));
         return looksLikeStrip(sizes.flatMap((size) => (size.status === "fulfilled" ? [size.value] : [])));
+    }
+
+    private async sizeOf(index: number): Promise<PageSize> {
+        if (this.source.size && !this.pages.has(index)) {
+            const size = await this.source.size(index, this.controller.signal).catch(() => undefined);
+            if (size) {
+                this.sizes.set(index, size);
+                return size;
+            }
+        }
+        return this.load(index);
     }
 
     private wantsSpreads(): boolean {
@@ -516,7 +541,7 @@ export class ComicView {
         // Both pages of a spread arrive together, and one that fails
         // leaves the other to read.
         const loading = pages.map((page) => this.load(page));
-        void Promise.allSettled(loading).then(async () => {
+        const shown = Promise.allSettled(loading).then(async () => {
             if (gone()) return;
             await Promise.all(pages.map((page, index) => fill(page, images[index]!, loading[index]!)));
             if (!gone()) this.report();
@@ -526,6 +551,15 @@ export class ComicView {
         this.element.append(stage);
         if (motion !== 0) this.slideIn(stage, motion);
         this.report();
+        this.trim(start, keepBehind, keepAhead);
+        // The pages around it wait for this screen's own, so they don't
+        // take its share of a slow connection.
+        void shown.then(() => {
+            if (!gone()) this.loadAround(start);
+        });
+    }
+
+    private loadAround(start: number) {
         // The next few screens load while this one is read, so turning
         // shows them at once.
         let ahead: number | undefined = start;
@@ -543,7 +577,6 @@ export class ComicView {
                 this.load(page).catch(() => {});
             }
         }
-        this.trim(start, keepBehind, keepAhead);
     }
 
     /** Shows what's before the first page or after the last, as a screen of its own. */
@@ -586,7 +619,7 @@ export class ComicView {
         // has, so the column doesn't jump much as they arrive.
         let ratio = 1.5;
         for (let index = 0; index < this.source.count; index++) {
-            const known = this.loaded.get(index);
+            const known = this.loaded.get(index) ?? this.sizes.get(index);
             if (known) ratio = known.height / known.width;
             const slot = document.createElement("div");
             slot.dataset.page = String(index);
