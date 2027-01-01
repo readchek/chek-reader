@@ -37,6 +37,13 @@ const styles = `
 .chek-comic-strip > .chek-comic-edge { width: 100%; }
 .chek-comic-stage > .chek-comic-edge { width: 100%; height: 100%; }
 .chek-comic-edge { user-select: text; -webkit-user-select: text; }
+.chek-comic-failure { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; box-sizing: border-box; padding: 16px; text-align: center; font: 500 15px/1.4 system-ui, sans-serif; }
+.chek-comic-stage > .chek-comic-failure { flex: 0 1 50%; align-self: stretch; }
+.chek-comic-stage > .chek-comic-failure:only-child { flex-basis: 100%; }
+.chek-comic-strip .chek-comic-failure { position: absolute; inset: 0; }
+.chek-comic-failure > p { margin: 0; opacity: 0.7; }
+.chek-comic-failure > button { min-height: 44px; padding: 0 20px; border: 1px solid currentColor; border-radius: 22px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.chek-comic-failure > button:disabled { opacity: 0.5; }
 .chek-comic-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 500 15px/1.4 system-ui, sans-serif; opacity: 0.6; pointer-events: none; }
 `;
 /**
@@ -349,6 +356,25 @@ export class ComicView {
         else
             this.show(screenStart(this.start, spreads), 0);
     }
+    /** What stands where a page couldn't be loaded, with a button to try again. */
+    failure(page, retry) {
+        const failure = document.createElement("div");
+        failure.className = "chek-comic-failure";
+        const text = document.createElement("p");
+        text.setAttribute("role", "alert");
+        text.textContent = `${pageName(page)} couldn't be loaded.`;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "Try again";
+        button.addEventListener("click", () => {
+            button.disabled = true;
+            // The keys go on turning pages once the button has gone.
+            this.element.focus({ preventScroll: true });
+            void retry();
+        });
+        failure.append(text, button);
+        return failure;
+    }
     status(text) {
         const status = document.createElement("p");
         status.className = "chek-comic-status";
@@ -374,20 +400,33 @@ export class ComicView {
             return image;
         });
         const generation = this.generation;
-        void Promise.all(pages.map((page) => this.load(page))).then((loaded) => {
-            if (generation !== this.generation || this.stage !== stage)
+        const gone = () => generation !== this.generation || this.stage !== stage;
+        const fill = async (page, place, loading) => {
+            try {
+                const { url } = await loading;
+                if (gone())
+                    return;
+                const image = images[pages.indexOf(page)];
+                image.src = url;
+                if (place !== image)
+                    place.replaceWith(image);
+            }
+            catch {
+                if (gone())
+                    return;
+                const failure = this.failure(page, () => fill(page, failure, this.load(page)));
+                place.replaceWith(failure);
+            }
+        };
+        // Both pages of a spread arrive together, and one that fails
+        // leaves the other to read.
+        const loading = pages.map((page) => this.load(page));
+        void Promise.allSettled(loading).then(async () => {
+            if (gone())
                 return;
-            loaded.forEach((page, index) => (images[index].src = page.url));
-            this.report();
-        }, () => {
-            if (generation !== this.generation || this.stage !== stage)
-                return;
-            stage.replaceChildren();
-            const status = document.createElement("p");
-            status.className = "chek-comic-status";
-            status.setAttribute("role", "alert");
-            status.textContent = "This page couldn't be loaded. Turn back and forth to try again.";
-            stage.append(status);
+            await Promise.all(pages.map((page, index) => fill(page, images[index], loading[index])));
+            if (!gone())
+                this.report();
         });
         this.stage?.remove();
         this.stage = stage;
@@ -477,9 +516,10 @@ export class ComicView {
                 const index = Number(slot.dataset.page);
                 if (slot.querySelector("img"))
                     continue;
-                this.load(index).then((page) => {
+                const fill = () => this.load(index).then((page) => {
                     if (generation !== this.generation || slot.querySelector("img"))
                         return;
+                    slot.replaceChildren();
                     // Moved since the last scroll event, perhaps.
                     this.opened.check();
                     const image = document.createElement("img");
@@ -489,7 +529,12 @@ export class ComicView {
                     slot.style.aspectRatio = `${page.width} / ${page.height}`;
                     slot.append(image);
                     this.opened.restore();
-                }, () => { });
+                }, () => {
+                    if (generation !== this.generation || slot.querySelector("img"))
+                        return;
+                    slot.replaceChildren(this.failure(index, fill));
+                });
+                void fill();
             }
         }, { root: this.element, rootMargin: "150% 0px" });
         for (const slot of this.slots)

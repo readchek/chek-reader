@@ -138,6 +138,8 @@ export declare class ComicView {
     private looksLikeWebtoon;
     private wantsSpreads;
     private relayout;
+    /** What stands where a page couldn't be loaded, with a button to try again. */
+    private failure;
     private status;
     /** Shows the screen that starts at `start`. `motion` is 1 going forward, -1 back, 0 for a jump. */
     private show;
