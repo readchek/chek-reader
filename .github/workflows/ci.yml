@@ -43,6 +43,9 @@ jobs:
           # The pull request merged into its base, and that base.
           fetch-depth: 2
       - id: changes
+        # Named, because only then does a failing script fail the step
+        # rather than being hidden by `tee`.
+        shell: bash
         run: .github/scripts/changes.sh | tee -a "$GITHUB_OUTPUT"
 
   linux:

@@ -3,7 +3,8 @@
 
 Fails unless every job it needs succeeded. A job may only be skipped on a pull
 request, and only when the "changes" job said the pull request doesn't touch
-it. In the merge queue and on main nothing may be skipped.
+it. In the merge queue and on main nothing may be skipped. A job in ci.yml that
+"All checks" doesn't need fails it too, since nothing would notice it failing.
 
 It also prints what failed, from the failed jobs' own logs, so nobody has to
 open them, and compares each job's run time with .github/ci-budgets.json: over
@@ -28,7 +29,7 @@ LAST_LINES = 12
 # Lines that say what went wrong, from the tools these jobs run.
 TELLING = re.compile(
     r"##\[error\]|\berror(\[\w+\])?:|^\(fail\)|✘|✗|✖|^not ok|FAILED|FAILURE:|panicked at|"
-    r"Expected:|Received:|^e: |^\* What went wrong|warning: unused|Diff in |"
+    r"Expected:|Received:|^\+ |^e: |^\* What went wrong|warning: unused|Diff in |"
     r"is out of date|Format issues|timed out",
 )
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -51,6 +52,12 @@ def verdict(needs, event):
     if not needs:
         problems.append("no jobs to check")
     return problems
+
+
+def unwatched(workflow, needs):
+    """The jobs in the workflow that "All checks" doesn't wait for."""
+    jobs = re.findall(r"^  ([\w-]+):\s*(?:#.*)?$", workflow.split("\njobs:", 1)[1], re.MULTILINE)
+    return [f"{job} isn't in all-checks' needs" for job in jobs if job != "all-checks" and job not in needs]
 
 
 def over_budget(jobs, budgets):
@@ -81,7 +88,8 @@ def telling(log):
     end = next((at for at, line in enumerate(lines) if "##[error]Process completed" in line), len(lines))
     found = [at for at in range(end) if TELLING.search(lines[at])]
     last = range(max(0, end - LAST_LINES), end)
-    return [lines[at] for at in sorted({*found[-LOG_LINES:], *last})]
+    # Some tools list every failure again at the end.
+    return list(dict.fromkeys(lines[at] for at in sorted({*found[-LOG_LINES:], *last})))
 
 
 class NoAuthRedirect(urllib.request.HTTPRedirectHandler):
@@ -112,6 +120,8 @@ def get(path):
 def main():
     needs = json.loads(os.environ["NEEDS"])
     problems = verdict(needs, os.environ["GITHUB_EVENT_NAME"])
+    with open(".github/workflows/ci.yml") as file:
+        problems += unwatched(file.read(), needs)
     # Logs and timings only explain the answer, so GitHub failing to hand
     # them over is said but doesn't change it.
     said = []
